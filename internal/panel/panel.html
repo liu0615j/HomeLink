@@ -7,171 +7,254 @@
 <link rel="icon" href="/favicon.ico">
 <style>
 :root{
-  --bg:#0c1f1a; --bg2:#10291f; --card:#16352a; --card2:#1b4234;
-  --line:#26503f; --text:#e8f5ee; --muted:#9fc4b1; --faint:#6f9784;
-  --green:#2fbf71; --green2:#25a25e; --amber:#f2b544; --red:#e5534b;
-  --radius:16px;
+  color-scheme:light;
+  --bg:#ffffff; --surface:#ffffff; --soft:#f4f4f4; --soft2:#ececec;
+  --line:#d8d8d8; --line-strong:#111111; --text:#111111; --muted:#555555; --faint:#777777;
+  --accent:#111111; --link:#004fc4; --green:#087f3f; --amber:#9a6200; --red:#c62828;
+  --radius:8px;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{background:linear-gradient(160deg,var(--bg),var(--bg2) 60%,#0a1a15);color:var(--text);
+html,body{margin:0;padding:0;background:#ffffff}
+body{background:#ffffff;color:#111111;
   font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;font-size:15px;line-height:1.55;min-height:100vh}
-a{color:#7fe0ab}
+a{color:var(--link)}
 button{font:inherit;cursor:pointer}
-input,textarea,select{font:inherit;color:var(--text);background:#0d241c;border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
-input:focus,textarea:focus{outline:2px solid var(--green2);outline-offset:0}
+input,textarea,select{font:inherit;color:#111111;background:#ffffff;border:1px solid #bdbdbd;border-radius:6px;padding:9px 12px;width:100%}
+input:focus,textarea:focus,select:focus{outline:2px solid #111111;outline-offset:1px}
 textarea{resize:vertical;min-height:64px}
 label.chk{display:flex;gap:8px;align-items:center;cursor:pointer}
-label.chk input{width:auto}
-.layout{display:flex;min-height:100vh}
-/* ---- side nav ---- */
-.sidenav{width:216px;flex:0 0 216px;padding:22px 14px;display:flex;flex-direction:column;gap:6px;
-  border-right:1px solid var(--line);background:rgba(8,24,18,.55);position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
-.brand img{width:40px;height:40px;border-radius:10px}
-.brand .nm{font-size:19px;font-weight:700;letter-spacing:.5px}
-.brand .ver{display:inline-block;margin-left:6px;font-size:11px;color:#0c1f1a;background:var(--green);
+label.chk input{width:auto;accent-color:#111111}
+.layout{display:flex;flex-direction:column;min-height:100vh;background:#ffffff}
+/* 顶部横向导航：与旧版左侧栏完全不同的信息架构呈现 */
+.sidenav{width:100%;min-height:64px;padding:10px 22px;display:flex;align-items:center;gap:6px;
+  border-bottom:2px solid #111111;background:#ffffff;position:sticky;top:0;z-index:40}
+.brand{display:flex;align-items:center;gap:10px;padding:0 18px 0 0;margin-right:auto}
+.brand img{width:34px;height:34px;border-radius:6px;filter:grayscale(1) contrast(1.15)}
+.brand .nm{font-size:19px;font-weight:800;letter-spacing:0;color:#111111}
+.brand .ver{display:inline-block;margin-left:7px;font-size:11px;color:#ffffff;background:#111111;
   border-radius:999px;padding:1px 8px;vertical-align:2px;font-weight:700}
-.brand .sub{font-size:12px;color:var(--muted)}
-.navbtn{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;color:var(--muted);
-  padding:11px 12px;border-radius:12px;font-size:15px}
-.navbtn svg{width:19px;height:19px;flex:0 0 19px}
-.navbtn:hover{background:var(--card);color:var(--text)}
-.navbtn.on{background:var(--card2);color:#fff;font-weight:700}
-.navspacer{flex:1}
-.exitbtn{width:100%;background:none;border:1px solid #6e2b28;color:#ff9d97;border-radius:12px;padding:11px}
-.exitbtn:hover{background:#3a1a18}
+.brand .sub{font-size:12px;color:#666666}
+.navbtn{display:flex;align-items:center;gap:7px;width:auto;text-align:center;background:#ffffff;border:1px solid transparent;color:#333333;
+  padding:8px 12px;border-radius:999px;font-size:14px;white-space:nowrap}
+.navbtn svg{width:17px;height:17px;flex:0 0 17px}
+.navbtn:hover{border-color:#111111;color:#111111;background:#ffffff}
+.navbtn.on{background:#111111;color:#ffffff;font-weight:700}
+.navspacer{display:none}
+.exitbtn{width:auto;background:#ffffff;border:1px solid #111111;color:#111111;border-radius:999px;padding:8px 14px;white-space:nowrap}
+.exitbtn:hover{background:#111111;color:#ffffff}
 .mobilebar{display:none}
-/* ---- main ---- */
-.main{flex:1;min-width:0;padding:26px 30px 40px;max-width:920px;margin:0 auto;width:100%}
+/* 主内容 */
+.main{flex:1;min-width:0;padding:28px 24px 44px;max-width:980px;margin:0 auto;width:100%;background:#ffffff}
 .page{display:none}
 .page.on{display:block;animation:fade .18s ease}
 @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
-h1{font-size:24px;margin:0 0 4px}
-.subtitle{color:var(--muted);margin:0 0 18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin:0 0 16px}
-.card h2{font-size:17px;margin:0 0 8px}
-.card p{margin:6px 0;color:var(--muted)}
-.card.danger{border-color:#6e2b28}
-.note{color:var(--muted);font-size:13.5px}
+h1{font-size:26px;line-height:1.25;margin:0 0 4px;color:#111111}
+.subtitle{color:#555555;margin:0 0 18px}
+.card{background:#ffffff;border:1px solid var(--line);border-top:3px solid #111111;border-radius:var(--radius);padding:18px 20px;margin:0 0 16px}
+.card h2{font-size:17px;margin:0 0 8px;color:#111111}
+.card p{margin:6px 0;color:#444444}
+.card.danger{border-color:#d8a7a7;border-top-color:var(--red)}
+.note{color:#555555;font-size:13.5px}
 .warn{color:var(--amber)}
-.err{color:#ff9d97;white-space:pre-wrap;word-break:break-word}
+.err{color:var(--red);white-space:pre-wrap;word-break:break-word}
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
-.btn{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:9px 16px}
-.btn:hover{border-color:var(--green2)}
-.btn.primary{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
-.btn.primary:hover{background:var(--green)}
-.btn.red{background:none;border-color:#6e2b28;color:#ff9d97}
-.btn:disabled{opacity:.55;cursor:default}
-.btn.small{padding:5px 12px;font-size:13.5px;border-radius:9px}
-/* switch */
+.btn{background:#ffffff;border:1px solid #111111;color:#111111;border-radius:6px;padding:9px 16px}
+.btn:hover{background:#f0f0f0}
+.btn.primary{background:#111111;border-color:#111111;color:#ffffff;font-weight:700}
+.btn.primary:hover{background:#333333}
+.btn.red{background:#ffffff;border-color:var(--red);color:var(--red)}
+.btn.red:hover{background:#fff1f1}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.small{padding:5px 12px;font-size:13.5px;border-radius:6px}
+/* 开关 */
 .swrow{display:flex;align-items:center;gap:14px;padding:8px 0}
-.sw{position:relative;width:58px;height:32px;flex:0 0 58px;border-radius:999px;border:1px solid var(--line);
-  background:#0d241c;padding:0;transition:background .2s}
+.sw{position:relative;width:58px;height:32px;flex:0 0 58px;border-radius:999px;border:1px solid #999999;
+  background:#eeeeee;padding:0;transition:background .2s}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;
-  background:#8fb8a2;transition:left .2s,background .2s}
-.sw.on{background:var(--green2);border-color:var(--green2)}
-.sw.on::after{left:29px;background:#fff}
-.swtitle{font-size:16px;font-weight:700}
-.swdesc{color:var(--muted);font-size:13.5px}
-/* big circle */
-.hero{text-align:center;padding:8px 0 2px}
-.hero .cur{font-size:20px;font-weight:700}
-.hero .curSub{color:var(--muted);min-height:24px;margin-top:2px}
-.bigcircle{width:196px;height:196px;border-radius:50%;margin:20px auto 8px;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:4px;background:radial-gradient(circle at 35% 30%,#1e4a38,#122e23);
-  border:4px solid var(--line);color:var(--text);transition:border-color .25s,background .25s}
-.bigcircle .st{font-size:27px;font-weight:800}
-.bigcircle .hint{font-size:13px;color:var(--muted);padding:0 22px}
-.bigcircle.connected{background:radial-gradient(circle at 35% 30%,#35c97c,#1d7a49);border-color:var(--green);color:#fff}
-.bigcircle.connected .hint{color:#d8f5e4}
+  background:#ffffff;border:1px solid #999999;transition:left .2s,background .2s}
+.sw.on{background:#111111;border-color:#111111}
+.sw.on::after{left:29px;background:#ffffff;border-color:#ffffff}
+.swtitle{font-size:16px;font-weight:700;color:#111111}
+.swdesc{color:#555555;font-size:13.5px}
+/* 首页改为横向连接条，不再使用大圆 */
+.hero{text-align:left;padding:2px 0}
+.hero .cur{font-size:24px;font-weight:800;color:#111111}
+.hero .curSub{color:#555555;min-height:24px;margin-top:2px}
+.bigcircle{width:100%;min-height:118px;border-radius:12px;margin:18px 0 8px;display:flex;flex-direction:column;
+  align-items:flex-start;justify-content:center;gap:4px;background:#ffffff;
+  border:2px solid #111111;color:#111111;padding:20px 22px;text-align:left;transition:background .2s,color .2s,border-color .2s}
+.bigcircle:hover{background:#f4f4f4}
+.bigcircle .st{font-size:28px;font-weight:800}
+.bigcircle .hint{font-size:14px;color:#555555;padding:0}
+.bigcircle.connected{background:#111111;border-color:#111111;color:#ffffff}
+.bigcircle.connected:hover{background:#222222}
+.bigcircle.connected .hint{color:#dddddd}
 .bigcircle.busy{border-color:var(--amber);animation:pulse 1.2s ease-in-out infinite}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,.0)}50%{box-shadow:0 0 0 12px rgba(242,181,68,.18)}}
-/* progress */
-.progress{height:10px;border-radius:999px;background:#0d241c;overflow:hidden;margin:10px 0 4px}
-.progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--green2),var(--green));border-radius:999px;transition:width .4s}
-.progress.amber>i{background:linear-gradient(90deg,#c98f2b,var(--amber))}
-.proglabel{font-size:13px;color:var(--muted)}
-/* stats */
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(154,98,0,0)}50%{box-shadow:0 0 0 8px rgba(154,98,0,.16)}}
+/* 进度 */
+.progress{height:8px;border-radius:999px;background:#e5e5e5;overflow:hidden;margin:10px 0 4px}
+.progress>i{display:block;height:100%;background:#111111;border-radius:999px;transition:width .4s}
+.progress.amber>i{background:#d18a00}
+.proglabel{font-size:13px;color:#555555}
+/* 状态块 */
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
-.stat{background:#0d241c;border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
-.stat .k{font-size:12.5px;color:var(--muted)}
-.stat .v{font-size:17px;font-weight:700;word-break:break-all}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#7d8f86;vertical-align:-1px;margin-right:6px}
-.dot.ok{background:var(--green)} .dot.bad{background:var(--red)} .dot.busy{background:var(--amber)}
-/* chips */
+.stat{background:#f4f4f4;border:1px solid #dddddd;border-radius:8px;padding:12px 14px;min-width:0}
+.stat .k{font-size:12.5px;color:#666666}
+.stat .v{font-size:17px;font-weight:700;word-break:break-all;color:#111111}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#999999;vertical-align:-1px;margin-right:6px}
+.dot.ok{background:var(--green)} .dot.bad{background:var(--red)} .dot.busy{background:#d18a00}
+/* 标签与选项 */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.chip{background:#0d241c;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:7px 14px}
-.chip.on{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
+.chip{background:#ffffff;border:1px solid #bbbbbb;color:#333333;border-radius:999px;padding:7px 14px}
+.chip:hover{border-color:#111111}
+.chip.on{background:#111111;border-color:#111111;color:#ffffff;font-weight:700}
 .chip.locked{opacity:.45}
-/* option rows (radio-like) */
-.optrow{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;background:#0d241c;
-  border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin:8px 0;color:var(--text)}
-.optrow .radio{width:20px;height:20px;flex:0 0 20px;border-radius:50%;border:2px solid var(--faint);margin-top:2px;position:relative}
-.optrow.on{border-color:var(--green)}
-.optrow.on .radio{border-color:var(--green)}
-.optrow.on .radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--green)}
+.optrow{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;background:#ffffff;
+  border:1px solid #d8d8d8;border-radius:8px;padding:13px 15px;margin:8px 0;color:#111111}
+.optrow .radio{width:20px;height:20px;flex:0 0 20px;border-radius:50%;border:2px solid #999999;margin-top:2px;position:relative}
+.optrow.on{border-color:#111111;border-left:5px solid #111111;background:#fafafa}
+.optrow.on .radio{border-color:#111111}
+.optrow.on .radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:#111111}
 .optrow .t{font-weight:700}
-.optrow .d{color:var(--muted);font-size:13.5px}
-/* lists */
-.listrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);
-  border-radius:12px;margin:8px 0;background:#0d241c}
-.listrow.rec{border-color:var(--amber)}
-.listrow.cur{border-color:var(--green)}
+.optrow .d{color:#555555;font-size:13.5px}
+/* 列表 */
+.listrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #d8d8d8;
+  border-radius:8px;margin:8px 0;background:#ffffff;color:#111111}
+.listrow.rec{border-color:#d18a00}
+.listrow.cur{border-color:#111111;border-left:5px solid #111111;background:#fafafa}
 .listrow.clickable{cursor:pointer}
-.listrow.clickable:hover{border-color:var(--green2)}
+.listrow.clickable:hover{border-color:#111111;background:#fafafa}
 .listrow.locked{opacity:.5;cursor:default}
-.tag{font-size:11.5px;border-radius:999px;padding:1px 8px;background:var(--card2);color:var(--muted);white-space:nowrap}
-.tag.rec{background:#4a3a14;color:var(--amber)}
-.tag.cur{background:#14402a;color:#7fe0ab}
-.resultlist{margin:8px 0;padding-left:20px;color:var(--muted)}
+.tag{font-size:11.5px;border-radius:999px;padding:1px 8px;background:#eeeeee;color:#444444;white-space:nowrap}
+.tag.rec{background:#fff1cf;color:#7a4d00}
+.tag.cur{background:#111111;color:#ffffff}
+.resultlist{margin:8px 0;padding-left:20px;color:#444444}
 .resultlist li{margin:3px 0;word-break:break-all}
-details.fold{border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0;background:#122e23}
-details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
+details.fold{border:1px solid #d8d8d8;border-radius:8px;padding:12px 16px;margin:12px 0;background:#fafafa;color:#111111}
+details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0;color:#111111}
 .field{margin:12px 0}
-.field label{display:block;font-size:13.5px;color:var(--muted);margin-bottom:5px}
-.acct{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0;background:#0d241c}
-.acct.cur{border-color:var(--green)}
-.acct .meta{color:var(--muted);font-size:13.5px;margin:4px 0 10px}
-.logbox{background:#081711;border:1px solid var(--line);border-radius:14px;padding:14px;
+.field label{display:block;font-size:13.5px;color:#555555;margin-bottom:5px}
+.acct{border:1px solid #d8d8d8;border-radius:8px;padding:14px 16px;margin:10px 0;background:#ffffff;color:#111111}
+.acct.cur{border-color:#111111;border-left:5px solid #111111;background:#fafafa}
+.acct .meta{color:#555555;font-size:13.5px;margin:4px 0 10px}
+.logbox{background:#fafafa;color:#111111;border:1px solid #d8d8d8;border-radius:8px;padding:14px;
   font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-all;
   height:min(52vh,520px);overflow:auto}
-.footer{margin-top:26px;color:var(--faint);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+.footer{margin-top:26px;color:#666666;font-size:13px;border-top:1px solid #d8d8d8;padding-top:16px}
 .footer p{margin:6px 0}
-/* toast + modal */
-#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(16px);background:#0a2018;
-  border:1px solid var(--green2);color:var(--text);border-radius:12px;padding:11px 18px;max-width:min(92vw,560px);
-  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+/* 提示与弹窗 */
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(16px);background:#111111;
+  border:1px solid #111111;color:#ffffff;border-radius:8px;padding:11px 18px;max-width:min(92vw,560px);
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.22)}
 #toast.show{opacity:1;transform:translateX(-50%)}
-.modalwrap{display:none;position:fixed;inset:0;background:rgba(3,12,8,.72);z-index:50;align-items:center;justify-content:center;padding:18px}
+.modalwrap{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;align-items:center;justify-content:center;padding:18px}
 .modalwrap.show{display:flex}
-.modal{background:var(--card);border:1px solid var(--line);border-radius:20px;max-width:480px;width:100%;padding:26px}
+.modal{background:#ffffff;color:#111111;border:1px solid #111111;border-radius:12px;max-width:480px;width:100%;padding:26px}
 .modal h2{margin:0 0 10px;font-size:21px}
-.modal .opt{display:block;width:100%;text-align:left;margin:10px 0;background:#0d241c;border:1px solid var(--line);
-  color:var(--text);border-radius:14px;padding:14px 16px}
-.modal .opt:hover{border-color:var(--green)}
+.modal .opt{display:block;width:100%;text-align:left;margin:10px 0;background:#ffffff;border:1px solid #bbbbbb;
+  color:#111111;border-radius:8px;padding:14px 16px}
+.modal .opt:hover{border-color:#111111;background:#fafafa}
 .modal .opt b{display:block;font-size:16px}
-.modal .opt span{color:var(--muted);font-size:13.5px}
-.guideSteps{margin:10px 0;padding-left:22px;color:var(--muted)}
+.modal .opt span{color:#555555;font-size:13.5px}
+.guideSteps{margin:10px 0;padding-left:22px;color:#555555}
 .guideSteps li{margin:4px 0}
-.guideSteps li.done{color:#7fe0ab}
-.guideSteps li.now{color:#fff;font-weight:700}
+.guideSteps li.done{color:var(--green)}
+.guideSteps li.now{color:#111111;font-weight:700}
+@media (max-width:860px){
+  .sidenav{padding:10px 14px;overflow-x:auto}
+  .brand .sub{display:none}
+  .navbtn{padding:8px 10px}
+}
 @media (max-width:720px){
   .layout{flex-direction:column}
-  .sidenav{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;flex:none;flex-direction:row;
-    padding:6px 4px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);
-    background:rgba(8,24,18,.97);z-index:40;gap:2px}
+  .sidenav{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;min-height:0;flex:none;flex-direction:row;
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #111111;border-bottom:0;
+    background:#ffffff;z-index:40;gap:2px;overflow:visible}
   .brand,.navspacer{display:none}
-  .navbtn{flex:1;flex-direction:column;gap:2px;padding:7px 2px;font-size:11.5px;text-align:center;align-items:center}
+  .navbtn{flex:1;flex-direction:column;gap:2px;padding:7px 2px;font-size:11.5px;text-align:center;align-items:center;border-radius:8px}
   .navbtn svg{width:21px;height:21px}
-  .exitbtn{flex:1;border:0;padding:7px 2px;font-size:11.5px}
-  .mobilebar{display:flex;align-items:center;gap:9px;padding:14px 18px 0}
-  .mobilebar img{width:32px;height:32px;border-radius:8px}
-  .mobilebar .nm{font-weight:700;font-size:17px}
-  .main{padding:16px 16px 110px}
-  .bigcircle{width:176px;height:176px}
+  .exitbtn{flex:1;border:0;padding:7px 2px;font-size:11.5px;border-radius:8px}
+  .mobilebar{display:flex;align-items:center;gap:9px;padding:14px 18px;border-bottom:2px solid #111111;background:#ffffff;color:#111111}
+  .mobilebar img{width:32px;height:32px;border-radius:6px;filter:grayscale(1) contrast(1.15)}
+  .mobilebar .nm{font-weight:800;font-size:17px}
+  .main{padding:18px 16px 110px}
+  .bigcircle{min-height:112px;padding:18px}
   .btn{padding:11px 16px}
+}
+
+/* 小火箭式内部结构：白底列表、顶部标题、底部标签栏、右侧连接开关 */
+.mobilebar{display:flex;align-items:center;gap:9px;width:min(760px,100%);margin:0 auto;padding:14px 16px 10px;
+  position:sticky;top:0;z-index:35;background:rgba(255,255,255,.96);border-bottom:1px solid #e5e5e7;color:#111111;backdrop-filter:blur(12px)}
+.mobilebar img{width:30px;height:30px;border-radius:7px;filter:grayscale(1) contrast(1.15)}
+.mobilebar .nm{font-weight:800;font-size:18px}
+.mobilebar .tag{margin-left:auto;background:#f2f2f7;color:#555555}
+.sidenav{position:fixed;left:50%;right:auto;bottom:0;top:auto;transform:translateX(-50%);width:min(760px,100%);min-height:64px;
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #d9d9de;border-bottom:0;
+  background:rgba(255,255,255,.97);z-index:40;gap:2px;backdrop-filter:blur(14px)}
+.brand,.navspacer{display:none}
+.navbtn{flex:1;flex-direction:column;gap:2px;padding:6px 2px;font-size:11.5px;text-align:center;align-items:center;
+  border:0;border-radius:8px;background:transparent;color:#8e8e93}
+.navbtn svg{width:22px;height:22px;flex-basis:22px}
+.navbtn:hover{border-color:transparent;background:transparent;color:#007aff}
+.navbtn.on{background:transparent;color:#007aff;font-weight:700}
+.exitbtn{flex:1;border:0;background:transparent;color:#8e8e93;padding:6px 2px;font-size:11.5px;border-radius:8px}
+.exitbtn:hover{background:transparent;color:#c62828}
+.main{max-width:760px;padding:18px 16px 104px}
+h1{font-size:28px;font-weight:800}
+.subtitle{color:#8e8e93;margin-bottom:14px}
+.card{border:1px solid #e5e5e7;border-top:1px solid #e5e5e7;border-radius:12px;padding:16px;margin-bottom:14px}
+.card h2{font-size:13px;color:#8e8e93;letter-spacing:.04em;margin-bottom:10px}
+.card.danger{border-color:#f0caca}
+input,textarea,select{background:#f2f2f7;border:0;border-radius:10px}
+input:focus,textarea:focus,select:focus{outline:2px solid #007aff}
+.btn{background:#f2f2f7;border:0;color:#111111;border-radius:10px}
+.btn:hover{background:#e9e9ee}
+.btn.primary{background:#007aff;border-color:#007aff;color:#ffffff}
+.btn.primary:hover{background:#0066d6}
+.btn.red{background:#fff1f1;border:0;color:#c62828}
+.sw{background:#e9e9ea;border:0}
+.sw::after{border:0;box-shadow:0 1px 4px rgba(0,0,0,.22)}
+.sw.on{background:#34c759;border-color:#34c759}
+.hero .cur{font-size:22px}
+.hero .curSub{color:#8e8e93}
+.bigcircle{position:relative;min-height:74px;border:0;border-radius:12px;background:#f2f2f7;padding:14px 88px 14px 16px;margin:14px 0 6px}
+.bigcircle:hover{background:#e9e9ee}
+.bigcircle .st{font-size:20px}
+.bigcircle .hint{font-size:13px;color:#8e8e93}
+.bigcircle::after{content:"";position:absolute;right:16px;top:50%;transform:translateY(-50%);width:52px;height:32px;border-radius:999px;
+  background:radial-gradient(circle at 16px 50%,#ffffff 0 13px,transparent 14px),#e9e9ea;box-shadow:inset 0 0 0 1px rgba(0,0,0,.04)}
+.bigcircle.connected{background:#e8f8ee;color:#111111}
+.bigcircle.connected:hover{background:#dcf3e4}
+.bigcircle.connected .hint{color:#555555}
+.bigcircle.connected::after{background:radial-gradient(circle at 36px 50%,#ffffff 0 13px,transparent 14px),#34c759}
+.bigcircle.busy{border:0}
+.progress>i{background:#007aff}
+.stats{grid-template-columns:1fr;gap:0;margin:10px 0 2px;border-top:1px solid #eeeeee}
+.stat{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#ffffff;border:0;border-bottom:1px solid #eeeeee;border-radius:0;padding:11px 2px}
+.stat .k{font-size:14px;color:#555555}
+.stat .v{font-size:16px;text-align:right}
+.chips{background:#eeeeef;border-radius:9px;padding:2px;gap:2px}
+.chip{flex:1;border:0;background:transparent;color:#111111;border-radius:7px;padding:7px 10px}
+.chip:hover{border-color:transparent}
+.chip.on{background:#ffffff;color:#111111;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.optrow,.listrow,.acct{border:0;border-bottom:1px solid #eeeeee;border-radius:0;margin:0;padding:13px 2px;background:#ffffff}
+.optrow.on,.acct.cur{border-bottom:1px solid #eeeeee;border-left:0;background:#ffffff;box-shadow:inset 3px 0 #007aff;padding-left:10px}
+.optrow.on .radio{border-color:#007aff}
+.optrow.on .radio::after{background:#007aff}
+.listrow.cur{border-bottom:1px solid #eeeeee;border-left:0;background:#ffffff;box-shadow:inset 3px 0 #007aff;padding-left:10px}
+.listrow.clickable:hover{border-color:#eeeeee;background:#fafafa}
+.tag{background:#f2f2f7;color:#555555}
+.tag.cur{background:#e5f1ff;color:#007aff}
+details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
+.logbox{background:#f7f7f8;border-color:#e5e5e7}
+.modal{border:0;border-radius:14px}
+.modal .opt{border:0;border-bottom:1px solid #eeeeee;border-radius:0;background:#ffffff}
+.modal .opt:hover{border-color:#eeeeee;background:#fafafa}
+@media (max-width:720px){
+  .sidenav{width:100%}
+  .main{padding:16px 14px 104px}
+  .bigcircle{min-height:74px;padding:14px 88px 14px 16px}
 }
 </style>
 </head>
@@ -189,7 +272,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
     <button class="navbtn" data-page="settings"></button>
     <button class="navbtn" data-page="log"></button>
     <div class="navspacer"></div>
-    <button class="exitbtn" id="exitBtn">退出程序</button>
+    <button class="exitbtn" id="exitBtn">退出</button>
   </nav>
 
   <div class="mobilebar"><img src="/guardian-icon.png" alt=""><span class="nm">家链 HomeLink</span><span class="tag">__VERSION__</span></div>
@@ -200,10 +283,10 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
     <div class="card">
       <div class="hero">
         <div class="cur" id="homeCur">未连接</div>
-        <div class="curSub" id="homeCurSub">点下面的大圆，一次把两条连接都开好</div>
+        <div class="curSub" id="homeCurSub">点右侧开关，一次启动两段线路</div>
         <button class="bigcircle" id="bigBtn" type="button">
           <span class="st" id="bigState">未连接</span>
-          <span class="hint" id="bigHint">点击一键连接</span>
+          <span class="hint" id="bigHint">点击开关启动</span>
         </button>
       </div>
       <div id="homeProgWrap" style="display:none">
@@ -256,14 +339,14 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
 
   <!-- ================= WARP ================= -->
   <section class="page" id="page-warp">
-    <h1>WARP 连接</h1>
-    <p class="subtitle">连接① · Cloudflare 前置隧道</p>
+    <h1>前置</h1>
+    <p class="subtitle">第一段 · WARP / Cloudflare 隧道</p>
     <div class="card">
       <h2>纯 WARP 出口</h2>
-      <p>这一条只走 Cloudflare 的 MASQUE 隧道：端点会并行测速、自动挑延迟最低的，连通后按首页选的方式接管流量，出口是 Cloudflare 的地址。单独开它也能用。</p>
+      <p>这一条只走 Cloudflare 的 MASQUE 隧道：端点会并行测速、自动挑延迟最低的，连通后按总览页选的方式接管流量，出口是 Cloudflare 的地址。单独开它也能用。</p>
       <div class="swrow">
         <button class="sw" id="warpSwitch" aria-label="WARP 开关"></button>
-        <div><div class="swtitle">WARP 连接</div><div class="swdesc" id="warpSwitchDesc">已关闭</div></div>
+        <div><div class="swtitle">前置线路</div><div class="swdesc" id="warpSwitchDesc">已关闭</div></div>
       </div>
       <div class="field">
         <label>端点 IP 偏好</label>
@@ -303,14 +386,14 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
 
   <!-- ================= 住宅 ================= -->
   <section class="page" id="page-resi">
-    <h1>住宅连接</h1>
-    <p class="subtitle">连接② · 家宽出口</p>
+    <h1>家宽</h1>
+    <p class="subtitle">第二段 · 家庭宽带出口</p>
     <div class="card">
-      <h2>家宽链式出口</h2>
-      <p>这一条把流量再送进一台志愿者家里的宽带节点，出口看起来就是普通家庭宽带。节点会自动拉取，断线会自动接上备用节点。一般等连接①通了再开它；如果你在设置里填了订阅、或者本机已经开着别的代理，也可以直接开。</p>
+      <h2>第二段出口</h2>
+      <p>这一条把流量再送进一台志愿者家里的宽带节点，出口看起来就是普通家庭宽带。节点会自动拉取，断线会自动接上备用节点。一般等第一段通了再开它；如果你在设置里填了订阅、或者本机已经开着别的代理，也可以直接开。</p>
       <div class="swrow">
-        <button class="sw" id="homeSwitch" aria-label="住宅连接开关"></button>
-        <div><div class="swtitle">住宅连接</div><div class="swdesc" id="homeSwitchDesc">已关闭</div></div>
+        <button class="sw" id="homeSwitch" aria-label="家宽出口开关"></button>
+        <div><div class="swtitle">家宽出口</div><div class="swdesc" id="homeSwitchDesc">已关闭</div></div>
       </div>
       <div id="home2ProgWrap" style="display:none">
         <div class="progress"><i id="home2ProgBar" style="width:0%"></i></div>
@@ -400,7 +483,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
 
     <details class="fold" open style="background:var(--card)">
       <summary>链式加速</summary>
-      <p class="note">填了订阅链接、或者本机已经开着别的代理软件时，住宅连接可以不等连接①、直接借它们当跳板拨家宽节点。</p>
+      <p class="note">填了订阅链接、或者本机已经开着别的代理软件时，家宽出口可以不等第一段、直接借它们当跳板拨家宽节点。</p>
       <div class="field"><label>订阅链接（Clash 格式，可选）</label>
         <input id="subUrl" type="password" placeholder="https://…/subscribe" autocomplete="off"></div>
       <div class="field"><label>本地代理端口（可选）</label>
@@ -435,7 +518,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
 
   <!-- ================= 日志 ================= -->
   <section class="page" id="page-log">
-    <h1>日志</h1>
+    <h1>记录</h1>
     <p class="subtitle">出问题时先看这里</p>
     <div class="card">
       <h2>运行日志</h2>
@@ -463,7 +546,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
 <div class="modalwrap" id="welcomeWrap">
   <div class="modal">
     <h2>先准备一个 WARP 账户</h2>
-    <p class="note">连接①需要一个 WARP 账户才能拨号。注册是免费的，不用邮箱、不用绑卡，注册好会自动保存在本机。已经有密钥的话也可以直接导入。</p>
+    <p class="note">第一段需要一个 WARP 账户才能拨号。注册是免费的，不用邮箱、不用绑卡，注册好会自动保存在本机。已经有密钥的话也可以直接导入。</p>
     <button class="opt" id="welcomeRegister"><b>注册新账户（推荐）</b><span>点一下就行，大约十几秒</span></button>
     <button class="opt" id="welcomeImport"><b>导入已有密钥</b><span>把之前导出的 JSON 粘贴进来</span></button>
     <button class="opt" id="welcomeLater"><b>稍后再说</b><span>先逛逛面板，拨开关时还会再提醒</span></button>
@@ -527,7 +610,7 @@ const ICONS={
  acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>',
  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',
  log:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>'};
-const NAV_LABELS={home:"首页",warp:"WARP 连接",resi:"住宅连接",acct:"账户",settings:"设置",log:"日志"};
+const NAV_LABELS={home:"首页",warp:"前置",resi:"家宽",acct:"账号",settings:"设置",log:"记录"};
 document.querySelectorAll(".navbtn").forEach(b=>{
   const p=b.dataset.page;b.innerHTML=ICONS[p]+"<span>"+NAV_LABELS[p]+"</span>";
   b.onclick=()=>showPage(p);
@@ -540,7 +623,7 @@ function showPage(p){
 
 /* ============ 本地状态与防抖守卫 ============ */
 let S=null;                       // 最近一次 status
-let wantOneClick=false;           // 大圆一键：①通后自动开②
+let wantOneClick=false;           // 一键启动：第一段通后自动开第二段
 let selectedCC="JP", userPickedCC=false, pickedNodeIP="";
 let settingsFilled=false;
 let welcomeDismissed=false;
@@ -604,7 +687,7 @@ async function startHome(cc){
 }
 async function stopHome(){
   guardOn.home=0;guardOff.home=Date.now();wantOneClick=false;render();
-  try{await postJSON("/api/guardian/home/stop",null,3000);toast("住宅连接已断开，连接①不受影响");}
+  try{await postJSON("/api/guardian/home/stop",null,3000);toast("家宽出口已断开，前置线路不受影响");}
   catch(e){toast("已按断开处理，后台还在收尾");}
   poll();
 }
@@ -613,7 +696,7 @@ $("warpSwitch").onclick=()=>{
 };
 $("homeSwitch").onclick=()=>{
   if(effOn("home")||effStarting("home")){stopHome();return;}
-  if(S&&S.canHome===false&&!effOn("warp")){toast("先开启连接①，或者在设置里填订阅 / 开本地代理");return;}
+  if(S&&S.canHome===false&&!effOn("warp")){toast("先开启前置，或者在设置里填订阅 / 开本地代理");return;}
   startHome();
 };
 $("bigBtn").onclick=async()=>{
@@ -660,7 +743,7 @@ function render(){
   const anyOn=warpOn||homeOn, anyStarting=warpStarting||homeStarting;
 
   /* ---- 首页 ---- */
-  let cur="未连接",curSub="点下面的大圆，一次把两条连接都开好";
+  let cur="未连接",curSub="点右侧开关，一次启动两段线路";
   if(homeOn){cur=S.currentHome||"住宅出口";curSub=S.exitIP?("出口 IP "+S.exitIP):"住宅出口已接通";}
   else if(homeStarting){cur="正在连接住宅出口";curSub=S.homePhase||"拨号中…";}
   else if(warpOn){cur=S.warpFront||"WARP 出口";curSub=((S.warpDelay?S.warpDelay+" ms · ":"")+(S.warpExitIP?("出口 IP "+S.warpExitIP):"WARP 已接通"));}
@@ -671,7 +754,7 @@ function render(){
   big.classList.toggle("busy",anyStarting);
   $("bigState").textContent=anyStarting?"连接中":(anyOn?"已连接":"未连接");
   $("bigHint").textContent=anyStarting?(((homeStarting?S.homePhase:S.warpPhase)||"连接中")+" · 点击断开")
-    :(anyOn?"点击断开":"点击一键连接");
+    :(anyOn?"点击断开":"点击开关启动");
   const pct=homeStarting?(S.homePct||5):(warpStarting?(S.warpPct||5):0);
   setProgress($("homeProgWrap"),$("homeProgBar"),$("homeProgLabel"),pct,
     (homeStarting?S.homePhase:S.warpPhase)||"",anyStarting);
@@ -832,8 +915,8 @@ function preloadCountries(){
 function renderHome(on,starting,warpOn){
   setSwitch($("homeSwitch"),on||starting);
   $("homeSwitchDesc").textContent=starting?(S.homePhase||"连接中…")
-    :on?"已连通，拨关只断这一条，不影响连接①"
-    :(S.canHome===false&&!warpOn?"先开启连接①，或在设置里填订阅 / 开本地代理":"已关闭，拨开开始拨家宽节点");
+    :on?"已连通，拨关只断这一条，不影响前置线路"
+    :(S.canHome===false&&!warpOn?"先开启前置，或在设置里填订阅 / 开本地代理":"已关闭，拨开开始拨家宽节点");
   setProgress($("home2ProgWrap"),$("home2ProgBar"),$("home2ProgLabel"),
     starting?(S.homePct||5):100,starting?(S.homePhase||"连接中…"):"已连通",starting||on);
 
@@ -855,7 +938,7 @@ function renderHome(on,starting,warpOn){
       (FLAGS[cc]||"")+" "+esc(label)+" · "+(n>0?n+" 条":"暂无")+"</button>";
   }).join("");
   document.querySelectorAll("#countryChips .chip").forEach(ch=>ch.onclick=()=>{
-    if(locked){toast("连接中不能换国家，先断开住宅连接");return;}
+    if(locked){toast("连接中不能换国家，先断开家宽出口");return;}
     selectedCC=ch.dataset.cc;userPickedCC=true;pickedNodeIP="";render();
   });
 
@@ -889,7 +972,7 @@ function renderHome(on,starting,warpOn){
         '</div><span class="note">'+(n.ping?("约 "+n.ping+" ms"):"")+"</span></div>";
     }).join("");
     document.querySelectorAll("#homeNodeList .listrow").forEach(row=>row.onclick=()=>{
-      if(locked){toast("连接中不能改指定节点，先断开住宅连接");return;}
+      if(locked){toast("连接中不能改指定节点，先断开家宽出口");return;}
       const ip=row.dataset.ip;
       if(pickedNodeIP===ip){pickedNodeIP="";toast("已取消指定，开启时自动挑");}
       else{pickedNodeIP=ip;toast("开启时会优先拨 "+ip);}
@@ -1119,9 +1202,9 @@ function localBugReport(){
   const lines=["家链 HomeLink BUG 报告（前端兜底生成）",
     "生成时间："+new Date().toLocaleString(),
     "页面："+document.title,
-    "连接①开关："+(effOn("warp")?"开":effStarting("warp")?"连接中":"关"),
-    "连接②开关："+(effOn("home")?"开":effStarting("home")?"连接中":"关"),
-    "首页状态："+$("homeCur").textContent+" / "+$("homeCurSub").textContent,
+    "前置线路开关："+(effOn("warp")?"开":effStarting("warp")?"连接中":"关"),
+    "家宽出口开关："+(effOn("home")?"开":effStarting("home")?"连接中":"关"),
+    "总览状态："+$("homeCur").textContent+" / "+$("homeCurSub").textContent,
     "","最近日志（尾部）：",
     ($("logBox").textContent||"").slice(-4000),
     "","说明：本报告不含账户密钥。"];

@@ -6,75 +6,80 @@
 <title>家链 HomeLink · 节点列表</title>
 <link rel="icon" href="/favicon.ico">
 <style>
-:root{--bg:#0c1f1a;--card:#16352a;--card2:#1b4234;--line:#26503f;--text:#e8f5ee;--muted:#9fc4b1;
---green:#2fbf71;--green2:#25a25e;--amber:#f2b544;--red:#e5534b}
+:root{color-scheme:light;--bg:#ffffff;--card:#ffffff;--soft:#f4f4f4;--line:#d8d8d8;--text:#111111;--muted:#555555;
+--green:#087f3f;--amber:#9a6200;--red:#c62828}
 *{box-sizing:border-box}
-body{margin:0;background:linear-gradient(160deg,var(--bg),#10291f 60%,#0a1a15);color:var(--text);
+html,body{background:#ffffff}
+body{margin:0;background:#ffffff;color:#111111;
 font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;font-size:15px;line-height:1.55;min-height:100vh}
-a{color:#7fe0ab}
-.wrap{max-width:1020px;margin:0 auto;padding:26px 20px 60px}
-h1{font-size:26px;margin:0 0 6px}
-h2{font-size:18px;margin:0 0 10px}
-p{margin:7px 0;color:var(--muted)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:16px 0}
-.guard{background:linear-gradient(140deg,#1d5c3d,#123527);border-color:#2c6b4a}
-.warnbox{background:#3d2f10;border:1px solid #7a5c1c;border-radius:14px;padding:14px 18px;margin:16px 0;color:#f5dfae}
-.warnbox p{color:#f5dfae}
-.err{color:#ff9d97}
+a{color:#004fc4}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 22px 60px;background:#ffffff}
+h1{font-size:27px;margin:0 0 6px;color:#111111;border-bottom:2px solid #111111;padding-bottom:12px}
+h2{font-size:18px;margin:0 0 10px;color:#111111}
+p{margin:7px 0;color:#444444}
+.card{background:#ffffff;border:1px solid #d8d8d8;border-top:3px solid #111111;border-radius:8px;padding:18px 20px;margin:16px 0}
+.guard{background:#ffffff;border:2px solid #111111}
+.warnbox{background:#fff8e6;border:1px solid #d8a93c;border-radius:8px;padding:14px 18px;margin:16px 0;color:#111111}
+.warnbox p{color:#333333}
+.err{color:var(--red)}
 .warn{color:var(--amber)}
-.note{color:var(--muted);font-size:13.5px}
+.note{color:#555555;font-size:13.5px}
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
 button{font:inherit;cursor:pointer}
-.btn{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:9px 16px}
-.btn:hover{border-color:var(--green2)}
-.btn.primary{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
-.btn.red{background:none;border-color:#6e2b28;color:#ff9d97}
-.btn.stop{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
-.btn:disabled{opacity:.55;cursor:default}
-.btn.small{padding:5px 12px;font-size:13.5px;border-radius:9px}
-input,select,textarea{font:inherit;color:var(--text);background:#0d241c;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.btn{background:#ffffff;border:1px solid #111111;color:#111111;border-radius:6px;padding:9px 16px}
+.btn:hover{background:#f0f0f0}
+.btn.primary{background:#111111;border-color:#111111;color:#ffffff;font-weight:700}
+.btn.primary:hover{background:#333333}
+.btn.red{background:#ffffff;border-color:var(--red);color:var(--red)}
+.btn.stop{background:var(--red);border-color:var(--red);color:#ffffff;font-weight:700}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.small{padding:5px 12px;font-size:13.5px;border-radius:6px}
+input,select,textarea{font:inherit;color:#111111;background:#ffffff;border:1px solid #bdbdbd;border-radius:6px;padding:9px 12px}
+input:focus,select:focus,textarea:focus{outline:2px solid #111111;outline-offset:1px}
 textarea{width:100%;resize:vertical;min-height:60px}
 label.chk{display:flex;gap:8px;align-items:center;cursor:pointer}
+label.chk input{accent-color:#111111}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .toolbar select,.toolbar input[type=number]{min-width:130px}
 .toolbar input[type=number]{width:90px;min-width:90px}
-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
-th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-th{color:var(--muted);font-weight:600;white-space:nowrap}
-td .sub{color:var(--muted);font-size:12.5px}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px;color:#111111}
+th,td{padding:9px 8px;border-bottom:1px solid #dddddd;text-align:left;vertical-align:top}
+th{background:#f4f4f4;color:#333333;font-weight:700;white-space:nowrap}
+td .sub{color:#666666;font-size:12.5px}
 .ok{color:var(--green);font-weight:700}
-.bad{color:#ff9d97}
+.bad{color:var(--red)}
 .cards{display:none}
-.nodecard{border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin:10px 0;background:#0d241c}
+.nodecard{border:1px solid #d8d8d8;border-radius:8px;padding:13px 15px;margin:10px 0;background:#ffffff;color:#111111}
 .nodecard .t{font-weight:700;margin-bottom:6px}
-.kv{display:flex;justify-content:space-between;gap:14px;padding:3px 0;color:var(--muted)}
-.kv b{color:var(--text);font-weight:600;text-align:right}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:3px 0;color:#555555}
+.kv b{color:#111111;font-weight:600;text-align:right}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.chip{background:#0d241c;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:7px 15px}
-.chip.on{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
+.chip{background:#ffffff;border:1px solid #bbbbbb;color:#333333;border-radius:999px;padding:7px 15px}
+.chip:hover{border-color:#111111}
+.chip.on{background:#111111;border-color:#111111;color:#ffffff;font-weight:700}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
-.stat{background:rgba(8,24,18,.55);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
-.stat .k{font-size:12.5px;color:var(--muted)}
-.stat .v{font-size:17px;font-weight:700;word-break:break-all}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#7d8f86;margin-right:6px}
-.dot.ok{background:var(--green)} .dot.bad{background:var(--red)} .dot.busy{background:var(--amber)}
-details.fold{border:1px solid var(--line);border-radius:14px;padding:13px 17px;margin:14px 0;background:var(--card)}
-details.fold>summary{cursor:pointer;font-weight:700;font-size:16px}
+.stat{background:#f4f4f4;border:1px solid #dddddd;border-radius:8px;padding:12px 14px;min-width:0}
+.stat .k{font-size:12.5px;color:#666666}
+.stat .v{font-size:17px;font-weight:700;word-break:break-all;color:#111111}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#999999;margin-right:6px}
+.dot.ok{background:var(--green)} .dot.bad{background:var(--red)} .dot.busy{background:#d18a00}
+details.fold{border:1px solid #d8d8d8;border-radius:8px;padding:13px 17px;margin:14px 0;background:#fafafa;color:#111111}
+details.fold>summary{cursor:pointer;font-weight:700;font-size:16px;color:#111111}
 .field{margin:12px 0}
-.field label{display:block;font-size:13.5px;color:var(--muted);margin-bottom:5px}
+.field label{display:block;font-size:13.5px;color:#555555;margin-bottom:5px}
 .field input{width:100%}
 .scrollx{overflow-x:auto}
 .solgrid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(35,auto);gap:4px 18px;overflow:auto;
-max-height:420px;resize:both;border:1px solid var(--line);border-radius:12px;padding:12px;background:#0d241c;
+max-height:420px;resize:both;border:1px solid #d8d8d8;border-radius:8px;padding:12px;background:#fafafa;color:#111111;
 font-family:ui-monospace,Consolas,monospace;font-size:13px}
 .solgrid .it{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .mono{font-family:ui-monospace,Consolas,monospace;word-break:break-all}
-#toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);background:#0a2018;
-border:1px solid var(--green2);color:var(--text);border-radius:12px;padding:11px 18px;max-width:min(92vw,560px);
-opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+#toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);background:#111111;
+border:1px solid #111111;color:#ffffff;border-radius:8px;padding:11px 18px;max-width:min(92vw,560px);
+opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.22)}
 #toast.show{opacity:1;transform:translateX(-50%)}
-#toast.error{border-color:var(--red);background:#33120f}
+#toast.error{border-color:var(--red);background:#8f1d1d}
 @media (max-width:720px){
   .wrap{padding:18px 14px 50px}
   table.nodes{display:none}
@@ -83,12 +88,36 @@ opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;
   .toolbar>*{flex:1 1 42%}
   .toolbar .btn{flex:1 1 100%}
 }
+
+/* 与主面板一致的白底列表结构 */
+.wrap{max-width:760px;padding:20px 16px 60px}
+h1{border-bottom:0;padding-bottom:0;font-size:28px}
+.card{border:1px solid #e5e5e7;border-top:1px solid #e5e5e7;border-radius:12px;padding:16px}
+.guard{border:1px solid #e5e5e7}
+.btn{background:#f2f2f7;border:0;color:#111111;border-radius:10px}
+.btn:hover{background:#e9e9ee}
+.btn.primary{background:#007aff;border-color:#007aff;color:#ffffff}
+.btn.primary:hover{background:#0066d6}
+.btn.red{background:#fff1f1;border:0;color:#c62828}
+input,select,textarea{background:#f2f2f7;border:0;border-radius:10px}
+input:focus,select:focus,textarea:focus{outline:2px solid #007aff}
+th{background:#ffffff;color:#8e8e93}
+th,td{border-bottom:1px solid #eeeeee}
+.nodecard{border:0;border-bottom:1px solid #eeeeee;border-radius:0;margin:0;padding:13px 2px}
+.chips{background:#eeeeef;border-radius:9px;padding:2px;gap:2px}
+.chip{flex:1;border:0;background:transparent;color:#111111;border-radius:7px}
+.chip.on{background:#ffffff;color:#111111;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.stats{grid-template-columns:1fr;gap:0;border-top:1px solid #eeeeee}
+.stat{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#ffffff;border:0;border-bottom:1px solid #eeeeee;border-radius:0;padding:11px 2px}
+.stat .v{text-align:right}
+details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
+.solgrid{background:#f7f7f8;border-color:#e5e5e7}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>家链 HomeLink · 节点列表</h1>
-  <p>这里是旧版手动挑节点的页面：节点来自公开的 <a href="https://www.vpngate.net/" target="_blank" rel="noopener">VPN Gate</a> 志愿者列表，可以筛选、下载 OpenVPN 配置、批量打包。想省事的话回<a href="/">新版面板</a>，一键就能连。</p>
+  <p>这里是旧版手动挑节点的页面：节点来自公开的 <a href="https://www.vpngate.net/" target="_blank" rel="noopener">VPN Gate</a> 志愿者列表，可以筛选、下载 OpenVPN 配置、批量打包。想省事的话回<a href="/">首页</a>，一键就能连。</p>
   <p class="note">本项目为功能复刻、代码重写的非商业学习项目，请勿用于商业用途。</p>
   <p><b>三步上手：</b>① 点「获取列表」拉一批节点；② 等几秒看「已握手」数量稳定，优先挑已握手的；③ 下载单个配置导入你的客户端，或者一键打包前 6 个能连通的挨个试。</p>
 
@@ -102,7 +131,7 @@ opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;
   <div class="card guard">
     <div class="row">
       <div class="grow">
-        <h2 style="margin:0">住宅连接 <span class="note" id="guardVersion"></span></h2>
+        <h2 style="margin:0">家宽出口 <span class="note" id="guardVersion"></span></h2>
         <p style="margin:4px 0 0">选个国家点开启，自动接管系统代理；断线会自动接上备用节点，停止后恢复原来的代理设置。</p>
       </div>
       <button class="btn primary" id="guardBtn" style="border-radius:999px;padding:13px 30px;font-size:16px">开启</button>
@@ -115,7 +144,7 @@ opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;
       <div class="stat"><div class="k">今日自动接上</div><div class="v" id="gFailovers">—</div></div>
     </div>
     <p class="note" id="gNote">选好国家后点开启。</p>
-    <details class="fold" style="background:rgba(8,24,18,.35)">
+    <details class="fold" style="background:#fafafa">
       <summary>高级设置</summary>
       <div class="field"><label>MASQUE 端点模式</label>
         <div class="chips" id="epModeChips">
