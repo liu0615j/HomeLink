@@ -86,7 +86,7 @@ func (a *App) localFronts() []kernel.AltEntry {
 	for _, h := range found {
 		name := fmt.Sprintf("本地代理-%d", h.port)
 		out = append(out, kernel.AltEntry{Name: name, YAML: fmt.Sprintf(
-			"  - name: %s\n    type: socks5\n    server: 127.0.0.1\n    port: %d\n    udp: true\n", name, h.port)})
+			"name: %s\ntype: socks5\nserver: 127.0.0.1\nport: %d\nudp: true\n", name, h.port)})
 	}
 	a.mu.Lock()
 	a.localCache, a.localCacheAt = out, time.Now()
@@ -191,12 +191,12 @@ func parseClashProxies(text string) []kernel.AltEntry {
 		}
 		name := fmt.Sprintf("前置-%02d", len(out)+1)
 		var b strings.Builder
-		b.WriteString("  - name: " + name + "\n")
+		b.WriteString("name: " + name + "\n")
 		for _, f := range entry {
 			if f == "" || strings.HasPrefix(f, "name:") {
 				continue
 			}
-			b.WriteString("    " + f + "\n")
+			b.WriteString(f + "\n")
 		}
 		out = append(out, kernel.AltEntry{Name: name, YAML: b.String()})
 	}
