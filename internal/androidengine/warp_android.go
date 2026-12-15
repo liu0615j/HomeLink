@@ -100,7 +100,7 @@ func endpointAddr(e model.Endpoint, tcp bool) (net.Addr, error) {
 	return &net.UDPAddr{IP: ip.AsSlice(), Port: e.Port}, nil
 }
 
-// requestTunFd 在 link/vpn-fd.sock 上等 Java 壳传 TUN fd：
+// requestTunFd 在数据目录的 vpn-fd.sock 上等 Java 壳传 TUN fd：
 // 先建监听再置 vpnWant，60s 超时、500ms 分片检查取消。
 // 协议：'F'+SCM_RIGHTS fd = 成功；'D' = 用户拒绝/建 TUN 失败。
 func (b *Backend) requestTunFd(ctx context.Context, sockPath string) (*os.File, error) {
