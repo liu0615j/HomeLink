@@ -81,6 +81,55 @@ func (a *App) probeTraffic(ctx context.Context) bool {
 	return false
 }
 
+var browseTargets = []string{
+	"https://cp.cloudflare.com/generate_204",
+	"https://www.google.com/generate_204",
+}
+
+// browseProbe 真测浏览路径：经本地混合代理端口发带域名的 HTTPS 请求，
+// DNS 解析、TLS、HTTP 全走一遍。trace（IP 字面量）通不代表能浏览——
+// DNS 坏、家宽数据面只通小包时 trace 照样通、网站照样打不开。
+func (a *App) browseProbe(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	type res struct{ ok bool }
+	results := make(chan res, len(browseTargets))
+	client := a.proxyClient(5 * time.Second)
+	for _, target := range browseTargets {
+		go func(target string) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+			if err != nil {
+				results <- res{false}
+				return
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				a.addProbeDiag("浏览验证失败 " + target + "：" + classifyProbeError(err))
+				results <- res{false}
+				return
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+			resp.Body.Close()
+			ok := resp.StatusCode == 204 || resp.StatusCode == 200
+			if !ok {
+				a.addProbeDiag(fmt.Sprintf("浏览验证失败 %s：HTTP %d", target, resp.StatusCode))
+			}
+			results <- res{ok}
+		}(target)
+	}
+	for range browseTargets {
+		select {
+		case r := <-results:
+			if r.ok {
+				return true
+			}
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return false
+}
+
 func fetchTrace(ctx context.Context, client *http.Client, target string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {

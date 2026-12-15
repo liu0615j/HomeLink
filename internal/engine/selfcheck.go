@@ -17,6 +17,14 @@ func (a *App) runSelfCheck(manual bool) {
 		a.mu.Unlock()
 		return
 	}
+	if a.homeStarting {
+		// 家宽拨号中不自检/不修复：修复序列会切组、热重载、换端点，
+		// 与家宽验证并发必然打架。延后到家宽这轮结束补跑。
+		a.selfCheckPending = true
+		a.selfCheck.Note = "家宽连接中，自检延后"
+		a.mu.Unlock()
+		return
+	}
 	connected := a.warpOn || a.homeOn
 	already := a.autoRepaired
 	a.selfCheck.Running = true
@@ -36,6 +44,14 @@ func (a *App) runSelfCheck(manual bool) {
 	if already && !manual {
 		return
 	}
+	// 自检期间家宽刚开始（一键双连）：修复序列延后，别和拨号抢组。
+	a.mu.Lock()
+	if a.homeStarting {
+		a.selfCheckPending = true
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
 	a.mu.Lock()
 	a.autoRepaired = true
 	a.selfCheck.Repairing = true
@@ -43,7 +59,23 @@ func (a *App) runSelfCheck(manual bool) {
 	a.repairSequence()
 	a.mu.Lock()
 	a.selfCheck.Repairing = false
+	homeOn, warpOn := a.homeOn, a.warpOn
+	done, cnOK, foreignOK := a.selfCheck.Done, a.selfCheck.CnOK, a.selfCheck.ForeignOK
 	a.mu.Unlock()
+	// 家宽开着但浏览仍不通：不许假绿。自动切回 WARP 出口并恢复接管，
+	// 至少网站能开；原因写明在 lastError。
+	if homeOn && done && !(cnOK && foreignOK) {
+		a.log.Logf("家宽浏览验证失败，自动切回 WARP 出口")
+		a.stopHomeOnly()
+		a.mu.Lock()
+		if warpOn {
+			a.lastError = "家宽出口浏览验证失败（DNS/数据面不通），已自动切回 WARP 出口；可换国家或刷新节点后重试"
+		} else {
+			a.lastError = "家宽出口浏览验证失败（DNS/数据面不通），已断开家宽；请先开启连接①或换国家重试"
+		}
+		a.mu.Unlock()
+		a.finishSelfCheck(cnOK, foreignOK, "家宽浏览不通，已自动切回 WARP 出口")
+	}
 }
 
 func (a *App) checkBoth() (cnOK, foreignOK bool) {
@@ -61,7 +93,8 @@ func (a *App) checkBoth() (cnOK, foreignOK bool) {
 		cnOK = resp.StatusCode >= 200 && resp.StatusCode < 500
 		resp.Body.Close()
 	}
-	foreignOK = a.probeTraffic(context.Background())
+	// 国外真测浏览路径：trace（IP）+ 带域名 HTTPS（DNS/TLS/HTTP 经本地代理）。
+	foreignOK = a.probeTraffic(context.Background()) && a.browseProbe(context.Background())
 	return cnOK, foreignOK
 }
 
@@ -98,20 +131,16 @@ func (a *App) repairSequence() {
 		a.selfCheck.Note = note
 		a.mu.Unlock()
 	}
-	// 1. 切系统代理 + 智能分流
-	step("自动修复 1/3：切系统代理 + 智能分流…")
+	// 1. 智能分流 + 按当前接管方式重新接管（不擅自改用户的接管选择，
+	// 以前强制切系统代理并持久化，会把 TUN/仅端口选择冲掉）。
+	step("自动修复 1/3：智能分流 + 重新接管…")
 	a.switchRouteMode("smart")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	a.applyTakeoverMode(ctx, "sysproxy")
+	a.applyTakeover(ctx)
 	cancel()
-	a.mu.Lock()
-	a.takeoverMode = "sysproxy"
-	a.mu.Unlock()
-	a.writeTextFile("takeover.txt", "sysproxy")
-	a.writeTextFile("takeover-explicit.txt", "1")
 	time.Sleep(800 * time.Millisecond)
 	if cn, fo := a.checkBoth(); cn && fo {
-		a.finishSelfCheck(cn, fo, "自动修复成功（系统代理+智能分流）")
+		a.finishSelfCheck(cn, fo, "自动修复成功（重新接管+智能分流）")
 		return
 	}
 	// 2. DNS 降级普通 UDP 并热重载

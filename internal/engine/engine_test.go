@@ -68,7 +68,7 @@ func TestStatusFields(t *testing.T) {
 		"country", "backups", "backupCount", "failovers", "homePreload",
 		"running", "starting", "pinned", "frontSource", "frontSourceLabel",
 		"frontCount", "phase", "startedAt", "firstRun", "masqueReg",
-		"warpAccounts", "frontResults", "sysProxyOn", "tunOn", "takeoverMode",
+		"warpAccounts", "frontResults", "sysProxyOn", "sysProxyVerified", "kernelRunning", "tunOn", "takeoverMode",
 		"modeNote", "modeStatus", "isAdmin", "proxyAddr", "platform",
 		"vpnWant", "vpnOn", "vpnPhase", "vpnVerified", "exiting",
 		"warpV4", "warpV6", "usqueEngine", "routeMode", "selfCheck",
@@ -178,5 +178,134 @@ func TestParseClashProxies(t *testing.T) {
 	}
 	if !strings.Contains(out[0].YAML, "server: 1.2.3.4") {
 		t.Fatal("条目字段应透传")
+	}
+}
+
+func TestOpErrorTextTimeoutNotSwallowed(t *testing.T) {
+	// ctx 超时也要写明原因（以前 ctx.Err()!=nil 直接吞掉，面板没报错）。
+	text, ok := opErrorText("home", context.DeadlineExceeded, context.DeadlineExceeded)
+	if !ok || !strings.Contains(text, "家宽连接超时") || !strings.Contains(text, "WARP") {
+		t.Errorf("家宽超时文案错: %q %v", text, ok)
+	}
+	text, ok = opErrorText("warp", context.DeadlineExceeded, context.DeadlineExceeded)
+	if !ok || !strings.Contains(text, "连接超时") {
+		t.Errorf("WARP 超时文案错: %q %v", text, ok)
+	}
+	// 用户主动取消不报。
+	if _, ok := opErrorText("home", context.Canceled, context.Canceled); ok {
+		t.Errorf("主动取消不应报错")
+	}
+	// 普通错误原样报。
+	text, ok = opErrorText("home", context.DeadlineExceeded, nil)
+	if !ok || text == "" {
+		t.Errorf("普通错误应报: %q %v", text, ok)
+	}
+}
+
+func TestStopHomeTimeoutKeepsWarp(t *testing.T) {
+	a := testApp(t)
+	a.android = nil // testApp 设 HL_DATA_DIR 会触发安卓模式，这里测桌面路径
+	restored := 0
+	a.warpRestoreFn = func() bool { restored++; return true }
+	ctx, cancel := context.WithCancel(context.Background())
+	a.mu.Lock()
+	a.warpOn = true
+	a.homeStarting = true
+	a.opGen++
+	gen := a.opGen
+	a.opCtx, a.opCancel = ctx, cancel
+	a.pending = []connectOp{{kind: "home", cc: "JP"}, {kind: "warp"}}
+	a.mu.Unlock()
+
+	a.stopHomeTimeout(gen)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.warpOn {
+		t.Fatal("家宽超时不许杀掉已通的 WARP")
+	}
+	if a.homeStarting || a.homeOn {
+		t.Fatal("家宽状态应清掉")
+	}
+	if !strings.Contains(a.lastError, "家宽连接超时") {
+		t.Fatalf("lastError 应写明超时原因: %q", a.lastError)
+	}
+	if restored != 1 {
+		t.Fatalf("应恢复 WARP 出口一次，得到 %d", restored)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("应取消家宽操作 context")
+	}
+	// 排队中的 warp 意图保留、home 意图清掉；旧代号作废防复活。
+	if len(a.pending) != 1 || a.pending[0].kind != "warp" {
+		t.Fatalf("pending 处理错: %+v", a.pending)
+	}
+	if gen == a.opGen {
+		t.Fatal("应作废旧代号")
+	}
+}
+
+func TestChooseKernelPortsKeepsCurrent(t *testing.T) {
+	// 内核在跑：沿用它实际占的端口组（mixedPort 不换，系统代理不断）。
+	m, c, d := chooseKernelPorts(true, 17891, 19091, 1054, 17890, 19090, 1053)
+	if m != 17891 || c != 19091 || d != 1054 {
+		t.Errorf("在跑应沿用内核端口: %d/%d/%d", m, c, d)
+	}
+	// 没在跑：沿用上次记住的。
+	m, c, d = chooseKernelPorts(false, 0, 0, 0, 17891, 19091, 1054)
+	if m != 17891 || c != 19091 || d != 1054 {
+		t.Errorf("没在跑应沿用上次端口: %d/%d/%d", m, c, d)
+	}
+	// 都没有：默认值。
+	m, c, d = chooseKernelPorts(false, 0, 0, 0, 0, 0, 0)
+	if m != 17890 || c != 19090 || d != 1053 {
+		t.Errorf("应回默认值: %d/%d/%d", m, c, d)
+	}
+}
+
+func TestDeferredSelfCheckAndDNS(t *testing.T) {
+	a := testApp(t)
+	a.android = nil // 同上，测桌面 DNS 热重载延后
+	a.mu.Lock()
+	a.homeStarting = true
+	a.mu.Unlock()
+	a.runSelfCheck(false)
+	a.scheduleDNSReady()
+	a.mu.Lock()
+	if !a.selfCheckPending || a.selfCheck.Running {
+		t.Errorf("家宽连接中自检应延后不跑: pending=%v running=%v", a.selfCheckPending, a.selfCheck.Running)
+	}
+	if !a.dnsReadyPending || a.dnsReload {
+		t.Errorf("家宽连接中 DNS 热重载应延后: pending=%v reload=%v", a.dnsReadyPending, a.dnsReload)
+	}
+	a.mu.Unlock()
+	dns, sc := a.takeDeferred()
+	if !dns || !sc {
+		t.Errorf("takeDeferred 应取出两个标记: %v %v", dns, sc)
+	}
+	dns, sc = a.takeDeferred()
+	if dns || sc {
+		t.Errorf("takeDeferred 后应清掉: %v %v", dns, sc)
+	}
+}
+
+func TestModeStatusUnverifiedTakeover(t *testing.T) {
+	a := testApp(t)
+	a.android = nil
+	a.mu.Lock()
+	a.warpOn = true
+	a.sysProxyOn = true // 标记说接管中，但内核没跑，实际未生效
+	a.takeoverMode = "sysproxy"
+	a.mu.Unlock()
+	if a.sysProxyVerified() {
+		t.Fatal("内核未运行时接管不应算验证通过")
+	}
+	if s := a.modeStatusText(); !strings.Contains(s, "未生效") {
+		t.Fatalf("状态文案应如实报未生效: %q", s)
+	}
+	st := a.statusData()
+	if st["sysProxyVerified"] != false || st["kernelRunning"] != false {
+		t.Errorf("status 应暴露实际接管状态: verified=%v kernel=%v",
+			st["sysProxyVerified"], st["kernelRunning"])
 	}
 }

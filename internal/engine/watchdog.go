@@ -34,14 +34,40 @@ func (a *App) guardTickLocked() {
 	a.mu.Lock()
 	warpOn, homeOn := a.warpOn, a.homeOn
 	starting := a.warpStarting || a.homeStarting
+	sysProxyOn, takeoverMode := a.sysProxyOn, a.takeoverMode
 	a.mu.Unlock()
-	if starting || (!warpOn && !homeOn) || !a.kernel.Running() {
+	if starting || (!warpOn && !homeOn) {
 		return
+	}
+	if !a.kernel.Running() {
+		// 状态说连着、内核却死了：系统代理指着死端口，所有网站打不开。
+		// 立刻恢复（重建 WARP 内核并重新接管），拉不回来就拆接管恢复直连，
+		// 不能装作还连着。
+		a.log.Logf("守护发现内核未运行但状态为已连接，正在恢复")
+		if warpOn {
+			a.restoreWarpExit()
+		} else {
+			a.teardownTakeover()
+			a.mu.Lock()
+			a.homeOn = false
+			a.homePhase = "已断开"
+			a.lastError = "内核已停止，家宽连接已断开，已恢复直连；请重新开启连接"
+			a.mu.Unlock()
+		}
+		return
+	}
+	// 系统代理被别的软件改走/PAC 抢优先级时，隧道探活仍通（直连混合端口），
+	// 但浏览器流量进不来。发现漂移就重写接管。
+	if sysProxyOn && takeoverMode != "port" && !a.sysProxyVerified() {
+		a.log.Logf("守护发现系统代理接管未生效，正在重新接管")
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		a.applyTakeover(ctx)
+		cancel()
 	}
 	a.guardTick++
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if !a.probeTraffic(ctx) {
+	if !(a.probeTraffic(ctx) && a.browseProbe(ctx)) { // trace+真实浏览都通才算活
 		a.mu.Lock()
 		a.warpFailStreak++
 		a.homeFailStreak++
@@ -189,7 +215,7 @@ func (a *App) homeFailover(ctx context.Context) {
 		_ = ctrl.Select(sctx, kernel.GroupHome, name)
 		_ = ctrl.Select(sctx, kernel.GroupExit, kernel.GroupHome)
 		cancel()
-		if a.probeTraffic(ctx) {
+		if a.probeTraffic(ctx) && a.browseProbe(ctx) {
 			a.mu.Lock()
 			a.homeName, a.homeIP = name, ipBy[name]
 			a.failovers++

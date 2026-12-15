@@ -79,12 +79,14 @@ type App struct {
 	startedAt            time.Time
 
 	// 接管/DNS
-	sysProxyOn bool
-	tunOn      bool
-	modeNote   string
-	portNote   string
-	dnsState   string // bootstrap/ready/degraded
-	dnsReload  bool   // 热重载单飞
+	sysProxyOn       bool
+	tunOn            bool
+	modeNote         string
+	portNote         string
+	dnsState         string // bootstrap/ready/degraded
+	dnsReload        bool   // 热重载单飞
+	dnsReadyPending  bool   // 家宽连接中延后的 DNS ready 热重载
+	selfCheckPending bool   // 家宽连接中延后的自检
 
 	// 内核配置快照（热重载/快速重启复用）
 	cfgAcct     *model.WarpAccount
@@ -136,6 +138,9 @@ type App struct {
 	preloadTryAt time.Time
 	guardTick    int
 	exitFn       func(int)
+
+	// warpRestoreFn 测试接缝：非空时替代 restoreWarpExit 的真实恢复动作。
+	warpRestoreFn func() bool
 }
 
 type selfCheckState struct {
@@ -177,8 +182,9 @@ func NewApp() *App {
 		exitFn:       os.Exit,
 	}
 	a.loadSettings()
-	// 上次异常退出可能把系统代理残留在自己端口上，先清掉免得一打开就断网。
-	platform.ClearStaleOwnProxy(a.proxyAddr())
+	// 注意：不在 NewApp 里清系统代理残留。二次双击时本进程只是唤起已有
+	// 窗口就退出，若在这里清，会把正在运行实例接管的系统代理误关。
+	// 清理改到确认单实例、真正起服务时（见 ClearStaleProxy，由入口调用）。
 	cacheDir := dir
 	if v := strings.TrimSpace(os.Getenv("HL_CACHE_DIR")); v != "" {
 		cacheDir = v
@@ -199,6 +205,14 @@ func NewApp() *App {
 
 // Nodes 暴露节点池给入口做启动预载。
 func (a *App) Nodes() *nodes.Store { return a.nodes }
+
+// ClearStaleProxy 清上次异常退出残留在自己端口上的系统代理。
+// 必须在确认单实例、真正起服务之后调用（入口 runServe），
+// 不能在 NewApp 里无条件执行，否则二次双击会误清活实例的接管。
+// platform 侧还会再确认自己端口上没有活着的监听者才清。
+func (a *App) ClearStaleProxy() {
+	platform.ClearStaleOwnProxy(a.proxyAddr())
+}
 
 // Logf 写引擎事件日志。
 func (a *App) Logf(format string, args ...any) { a.log.Logf(format, args...) }

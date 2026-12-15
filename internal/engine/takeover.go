@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net"
 	"time"
 
 	"homelink/internal/platform"
@@ -79,6 +80,16 @@ func (a *App) applySysProxy() {
 	tunOn := a.tunOn
 	addr := a.proxyAddrLocked()
 	a.mu.Unlock()
+	// 内核没在混合端口监听时不许把系统代理指过去，更不许报接管成功：
+	// 那正是「开关变绿但所有网站打不开」的一种成因。
+	if a.android == nil && !a.kernelListening(addr) {
+		a.mu.Lock()
+		a.sysProxyOn = false
+		a.modeNote = "内核未在 " + addr + " 监听，系统代理未接管；请重新开启连接"
+		a.mu.Unlock()
+		a.log.Logf("接管失败：内核未监听 %s", addr)
+		return
+	}
 	if tunOn && a.kernel.Running() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		_ = a.kernel.Control().PatchTun(ctx, false)
@@ -95,6 +106,36 @@ func (a *App) applySysProxy() {
 		a.modeNote = "系统代理已接管（" + addr + "）"
 	}
 	a.mu.Unlock()
+}
+
+// kernelListening 确认内核进程活着且混合端口真在监听。
+func (a *App) kernelListening(addr string) bool {
+	if !a.kernel.Running() {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// sysProxyVerified 接管是否真生效：标记开着、内核在监听、
+// 且注册表实际指向自己（Windows 可查；查不到时以标记+监听为准）。
+// 调用方不持 a.mu。
+func (a *App) sysProxyVerified() bool {
+	a.mu.Lock()
+	on, addr := a.sysProxyOn, a.proxyAddrLocked()
+	a.mu.Unlock()
+	if !on {
+		return false
+	}
+	if a.android == nil && !a.kernelListening(addr) {
+		return false
+	}
+	points, known := platform.SystemProxyPointsAt(addr)
+	return !known || points
 }
 
 // teardownTakeover 干净拆除接管：关 TUN、恢复系统代理原值。
@@ -127,8 +168,10 @@ func (a *App) recoverNetwork() string {
 	return note
 }
 
-// modeStatusText 状态文案严格对齐选择与实际。
+// modeStatusText 状态文案严格对齐选择与实际（不只看标记，
+// 还要内核监听与注册表实际指向都对得上才说接管中）。
 func (a *App) modeStatusText() string {
+	verified := a.sysProxyVerified()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	connected := a.warpOn || a.homeOn
@@ -144,6 +187,8 @@ func (a *App) modeStatusText() string {
 	switch {
 	case a.tunOn:
 		return "虚拟网卡 TUN 接管中"
+	case a.sysProxyOn && !verified:
+		return "系统代理未生效（已被其他软件改动或内核未运行），守护会自动修复，也可点一键修复"
 	case a.sysProxyOn && a.takeoverMode == "tun":
 		return "TUN 未生效，系统代理接管中（已回退）"
 	case a.sysProxyOn:

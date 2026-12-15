@@ -136,6 +136,8 @@ func (a *App) savePrivacy(zeroLog, guideDone bool) {
 
 // statusData 组装 status JSON 全字段（notes-core §17）。
 func (a *App) statusData() map[string]any {
+	verified := a.sysProxyVerified()
+	kernelRunning := a.kernel.Running()
 	a.mu.Lock()
 	s := map[string]any{}
 	// ①
@@ -197,6 +199,8 @@ func (a *App) statusData() map[string]any {
 	s["frontResults"] = orEmpty(a.warpResults)
 	// 接管/平台
 	s["sysProxyOn"] = a.sysProxyOn
+	s["sysProxyVerified"] = verified
+	s["kernelRunning"] = kernelRunning
 	s["tunOn"] = a.tunOn
 	s["takeoverMode"] = a.takeoverMode
 	s["modeNote"] = a.modeNote

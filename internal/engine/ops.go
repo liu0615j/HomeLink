@@ -2,10 +2,42 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"homelink/internal/kernel"
-	"time"
 )
+
+// opBudget 是单次连接操作的总预算；看门狗在预算+2 秒后强制收尾。
+// 变量而非常量，方便测试缩短。
+var (
+	opBudget        = 90 * time.Second
+	opWatchdogDelay = 92 * time.Second
+)
+
+const (
+	homeTimeoutText = "家宽连接超时（90 秒内未完成），已自动停止家宽；WARP 连接不受影响，可换国家或刷新节点后重试"
+	warpTimeoutText = "连接超时（90 秒内未完成），已自动停止；请检查网络后重试，或点刷新端点换一批"
+)
+
+// opErrorText 把连接操作错误翻成面板要显示的文字。
+// ctx 超时也要写明原因，不能因为 ctx.Err()!=nil 就吞掉不报；
+// ctx 被主动取消（用户断开）时不报，返回 ok=false。
+func opErrorText(kind string, err error, ctxErr error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	if errors.Is(ctxErr, context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		if kind == "home" {
+			return homeTimeoutText, true
+		}
+		return warpTimeoutText, true
+	}
+	if ctxErr != nil {
+		return "", false
+	}
+	return err.Error(), true
+}
 
 // connectOp 是一次排队的连接请求；同 kind 只保留最新意图。
 type connectOp struct {
@@ -69,7 +101,7 @@ func (a *App) runConnectOp(op connectOp) {
 	a.mu.Lock()
 	a.opGen++
 	gen := a.opGen
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opBudget)
 	a.opCtx, a.opCancel = ctx, cancel
 	a.mu.Unlock()
 
@@ -83,19 +115,25 @@ func (a *App) runConnectOp(op connectOp) {
 	}
 
 	a.mu.Lock()
-	// 只清理自己那轮；代号已被作废说明强制断开接管了状态，不再回写。
+	// 只清理自己那轮；代号已被作废说明强制断开/看门狗接管了状态，不再回写。
 	if gen == a.opGen {
 		if op.kind == "warp" {
 			a.warpStarting = false
-			if err != nil && ctx.Err() == nil {
-				a.warpError = err.Error()
+			if text, ok := opErrorText(op.kind, err, ctx.Err()); ok {
+				a.warpError = text
 				a.warpPhase = "连接失败"
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					a.warpPhase = "连接超时"
+				}
 			}
 		} else {
 			a.homeStarting = false
-			if err != nil && ctx.Err() == nil {
-				a.lastError = err.Error()
+			if text, ok := opErrorText(op.kind, err, ctx.Err()); ok {
+				a.lastError = text
 				a.homePhase = "连接失败"
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					a.homePhase = "连接超时"
+				}
 			}
 		}
 	}
@@ -110,31 +148,71 @@ func (a *App) runConnectOp(op connectOp) {
 	}
 	a.mu.Unlock()
 	a.opMu.Unlock()
+	if op.kind == "home" {
+		// 家宽这轮结束了，补跑连接中延后的自检/DNS 热重载
+		//（若下一轮又是家宽，补跑时会被再次延后，不会并发打架）。
+		a.flushDeferredAfterHome()
+	}
 	if next != nil {
 		go a.runConnectOp(*next)
 	}
 }
 
-// opWatchdog 保证连接必有结果：预算+2 秒仍 starting 则强制全停并写人话错误。
+// opWatchdog 保证连接必有结果：预算+2 秒仍 starting 则强制收尾并写人话错误。
+// 家宽超时只停家宽，绝不把已通的 WARP 一起杀掉。
 func (a *App) opWatchdog(gen uint64, kind string) {
-	time.Sleep(92 * time.Second)
+	time.Sleep(opWatchdogDelay)
 	a.mu.Lock()
 	still := gen == a.opGen && ((kind == "warp" && a.warpStarting) || (kind == "home" && a.homeStarting))
 	a.mu.Unlock()
 	if !still {
 		return
 	}
-	a.log.Logf("连接操作超时，看门狗强制收尾")
+	a.log.Logf("连接操作超时，看门狗强制收尾（%s）", kind)
+	if kind == "home" {
+		a.stopHomeTimeout(gen)
+		return
+	}
 	a.forceStopAll()
 	a.mu.Lock()
-	if kind == "warp" {
-		a.warpError = "连接超时（90 秒内未完成），已自动停止；请检查网络后重试，或点刷新端点换一批"
-		a.warpPhase = "连接超时"
-	} else {
-		a.lastError = "家宽连接超时（90 秒内未完成），已自动停止；请换国家或刷新节点后重试"
-		a.homePhase = "连接超时"
-	}
+	a.warpError = warpTimeoutText
+	a.warpPhase = "连接超时"
 	a.mu.Unlock()
+}
+
+// stopHomeTimeout 家宽操作超时收尾：作废本轮代号防旧流程复活、取消 context、
+// 只清家宽状态并写明 lastError，出口切回 WARP 组并重新接管。
+func (a *App) stopHomeTimeout(gen uint64) {
+	a.mu.Lock()
+	if gen != a.opGen || !a.homeStarting {
+		a.mu.Unlock()
+		return
+	}
+	a.opGen++ // 作废旧代号，卡住的家宽流程回来也不许再写状态/复活
+	a.pending = removeKind(a.pending, "home")
+	cancel := a.opCancel
+	warpOn, warpStarting := a.warpOn, a.warpStarting
+	a.homeOn, a.homeStarting = false, false
+	a.homePct = 0
+	a.homePhase = "连接超时"
+	a.homeExitIP = ""
+	a.backups = nil
+	a.lastError = homeTimeoutText
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if a.android != nil {
+		a.android.StopHome()
+	} else if warpOn {
+		a.restoreWarpExit()
+	} else if !warpStarting {
+		// 纯 alt 前置家宽超时：停内核拆接管，但不动排队中的其他意图
+		//（pending 里的 warp 已保留，轮到它会自己重建内核）。
+		a.kernel.Stop()
+		a.teardownTakeover()
+	}
+	a.flushDeferredAfterHome()
 }
 
 // alive 判断本轮操作是否仍有效（未被取消/作废）。
@@ -183,11 +261,55 @@ func (a *App) forceStopAll() {
 	a.log.Logf("已断开全部连接")
 }
 
-// stopHomeOnly 关②不影响①：出口切回 WARP 组；①没开则全停。
+// restoreWarpExit 家宽失败/超时/关闭后把出口切回 WARP 组并重新接管，
+// 保证已通的连接①继续可用。家宽重建内核失败时内核可能已死：
+// 先尝试以纯 WARP 配置把内核拉回来；拉不回来则拆接管恢复直连并如实报错，
+// 不能让系统代理指着死端口。返回 WARP 出口是否已恢复。
+func (a *App) restoreWarpExit() bool {
+	if a.warpRestoreFn != nil {
+		return a.warpRestoreFn()
+	}
+	a.mu.Lock()
+	warpOn, warpEp := a.warpOn, a.warpEndpoint
+	a.mu.Unlock()
+	if !warpOn || a.android != nil {
+		return false
+	}
+	if !a.kernel.Running() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := a.ensureKernel(ctx, 0, "", "")
+		cancel()
+		if err != nil {
+			a.teardownTakeover()
+			a.mu.Lock()
+			a.warpOn = false
+			a.warpPct = 0
+			a.warpPhase = "连接失败"
+			a.warpError = "家宽失败后 WARP 内核也没能恢复（" + err.Error() + "），已恢复直连，请重新开启连接"
+			a.mu.Unlock()
+			a.log.Logf("家宽失败后恢复 WARP 内核失败：%v", err)
+			return false
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ctrl := a.kernel.Control()
+	if warpEp != "" {
+		_ = ctrl.Select(ctx, kernel.GroupWarp, warpEp)
+		_ = ctrl.Select(ctx, kernel.GroupFront, warpEp)
+	}
+	_ = ctrl.Select(ctx, kernel.GroupExit, kernel.GroupWarp)
+	a.applyTakeover(ctx)
+	go a.measureWarpExit()
+	return true
+}
+
+// stopHomeOnly 关②不影响①：出口切回 WARP 组并重新接管；
+// ①没开且没在连才全停，①正在连接时不许误杀。
 func (a *App) stopHomeOnly() {
 	a.mu.Lock()
 	a.pending = removeKind(a.pending, "home")
-	warpOn := a.warpOn
+	warpOn, warpStarting := a.warpOn, a.warpStarting
 	a.homeOn, a.homeStarting = false, false
 	a.homePct = 0
 	a.homePhase = ""
@@ -199,15 +321,12 @@ func (a *App) stopHomeOnly() {
 		return
 	}
 	if !warpOn {
-		a.forceStopAll()
+		if !warpStarting {
+			a.forceStopAll()
+		}
 		return
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		_ = a.kernel.Control().Select(ctx, kernel.GroupExit, kernel.GroupWarp)
-		a.measureWarpExit()
-	}()
+	go a.restoreWarpExit()
 }
 
 func removeKind(pending []connectOp, kind string) []connectOp {

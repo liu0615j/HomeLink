@@ -61,7 +61,21 @@ func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP str
 	if _, err := a.kernel.EnsureBinary(ctx); err != nil {
 		return fmt.Errorf("内核准备失败：%v", err)
 	}
-	mixed, ctrl, dns, note := kernel.ResolvePorts(model.DefaultMixedPort, model.DefaultCtrlPort, model.DefaultDNSPort)
+	// 重建前先停自家正在跑的内核，再选端口：否则 ResolvePorts 会把
+	// 自家内核当孤儿杀掉（数据面先断、状态还以为 WARP 通着）。
+	// 端口优先沿用当前这组（尤其 mixedPort，系统代理正指着它），
+	// 停掉后等端口释放，ResolvePorts 只处理真正的孤儿/外来占用。
+	a.mu.Lock()
+	appMixed, appCtrl, appDNS := a.mixedPort, a.ctrlPort, a.dnsPort
+	a.mu.Unlock()
+	mgrMixed, mgrCtrl, mgrDNS := a.kernel.Ports()
+	prefMixed, prefCtrl, prefDNS := chooseKernelPorts(a.kernel.Running(),
+		mgrMixed, mgrCtrl, mgrDNS, appMixed, appCtrl, appDNS)
+	if a.kernel.Running() {
+		a.kernel.Stop()
+		kernel.WaitPortsFree(prefMixed, prefCtrl, prefDNS, 2*time.Second)
+	}
+	mixed, ctrl, dns, note := kernel.ResolvePorts(prefMixed, prefCtrl, prefDNS)
 	secret := a.kernel.Secret()
 	a.mu.Lock()
 	route, dnsState := a.routeMode, a.dnsState
@@ -71,9 +85,6 @@ func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP str
 		MixedPort: mixed, CtrlPort: ctrl, DNSPort: dns,
 		Secret: secret, RouteMode: route, DNSState: dnsState, TunFD: -1,
 	})
-	if a.kernel.Running() {
-		a.kernel.Stop()
-	}
 	if err := a.kernel.Start(ctx, yaml, secret, mixed, ctrl, dns, -1); err != nil {
 		return err
 	}
@@ -85,15 +96,46 @@ func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP str
 	a.endpointInfo = pool.Info
 	a.frontCount = len(masqueNames) + len(altNames)
 	keepEndpoint := a.warpEndpoint
+	wasConnected := a.warpOn || a.homeOn
+	homeOn, homeName := a.homeOn, a.homeName
 	a.mu.Unlock()
-	// 恢复已选端点（仍在新配置里时）
-	if keepEndpoint != "" && contains(masqueNames, keepEndpoint) {
+	// 恢复已选端点（仍在新配置里时；经本地代理变体也要认）
+	keepIn := contains(masqueNames, keepEndpoint) ||
+		(len(altNames) > 0 && contains(masqueNames, strings.TrimSuffix(keepEndpoint, kernel.ViaAltSuffix)))
+	if keepEndpoint != "" && keepIn {
 		sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		_ = a.kernel.Control().Select(sctx, kernel.GroupWarp, keepEndpoint)
 		_ = a.kernel.Control().Select(sctx, kernel.GroupFront, keepEndpoint)
 		cancel()
 	}
+	// 家宽已连时重建后恢复家宽出口组选择，别让出口悄悄变回 WARP 组。
+	if homeOn && homeName != "" && contains(homeNames, homeName) {
+		sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		_ = a.kernel.Control().Select(sctx, kernel.GroupHome, homeName)
+		_ = a.kernel.Control().Select(sctx, kernel.GroupExit, kernel.GroupHome)
+		cancel()
+	}
+	// 内核重建后重新接管：端口可能变了、TUN 需要在新内核上重开，
+	// 不能让系统代理指着旧端口/死端口还显示接管中。
+	if wasConnected {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		a.applyTakeover(ctx)
+		cancel()
+	}
 	return nil
+}
+
+// chooseKernelPorts 决定重建内核时优先沿用的端口组：内核在跑时用它
+// 实际占的那组（系统代理正指着 mixedPort，不能无故换口）；
+// 没在跑时用上次记住的那组；都没有才用默认值。纯逻辑，可测。
+func chooseKernelPorts(running bool, mgrMixed, mgrCtrl, mgrDNS, appMixed, appCtrl, appDNS int) (int, int, int) {
+	if running && mgrMixed > 0 && mgrCtrl > 0 && mgrDNS > 0 {
+		return mgrMixed, mgrCtrl, mgrDNS
+	}
+	if appMixed > 0 && appCtrl > 0 && appDNS > 0 {
+		return appMixed, appCtrl, appDNS
+	}
+	return model.DefaultMixedPort, model.DefaultCtrlPort, model.DefaultDNSPort
 }
 
 func contains(list []string, s string) bool {
@@ -152,16 +194,24 @@ func (a *App) reloadConfig(ctx context.Context) error {
 }
 
 // scheduleDNSReady 连通后后台热重载切 ready 态 DoH 并清 DNS 缓存（单飞）。
+// 家宽连接中延后：热重载会改组，与家宽拨号/验证并发会互相打架，
+// 等家宽这轮结束由 flushDeferredAfterHome 补跑。
 func (a *App) scheduleDNSReady() {
 	if a.android != nil {
 		return
 	}
 	a.mu.Lock()
-	if a.dnsReload || a.dnsState == "ready" {
+	if a.homeStarting {
+		a.dnsReadyPending = true
+		a.mu.Unlock()
+		return
+	}
+	if a.dnsReload || (a.dnsState == "ready" && !a.dnsReadyPending) {
 		a.mu.Unlock()
 		return
 	}
 	a.dnsReload = true
+	a.dnsReadyPending = false
 	a.dnsState = "ready"
 	a.mu.Unlock()
 	go func() {
@@ -170,6 +220,14 @@ func (a *App) scheduleDNSReady() {
 			a.dnsReload = false
 			a.mu.Unlock()
 		}()
+		// 真正重载前再查一次：一键双连时家宽可能刚开始。
+		a.mu.Lock()
+		if a.homeStarting {
+			a.dnsReadyPending = true
+			a.mu.Unlock()
+			return
+		}
+		a.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := a.reloadConfig(ctx); err != nil {
@@ -177,6 +235,43 @@ func (a *App) scheduleDNSReady() {
 			return
 		}
 		_ = a.kernel.Control().FlushDNS(ctx)
+	}()
+}
+
+// takeDeferred 取出并清掉延后标记（纯状态，可测）。
+func (a *App) takeDeferred() (dns, selfCheck bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	dns, selfCheck = a.dnsReadyPending, a.selfCheckPending
+	a.dnsReadyPending, a.selfCheckPending = false, false
+	return dns, selfCheck
+}
+
+// flushDeferredAfterHome 家宽这轮结束后补跑延后的 DNS 热重载与自检。
+// 若下一轮家宽已经开始，补跑入口会再次延后，不会并发。
+func (a *App) flushDeferredAfterHome() {
+	dns, selfCheck := a.takeDeferred()
+	if !dns && !selfCheck {
+		return
+	}
+	// 串行补跑：先 DNS 热重载完成，再自检。并发跑时自检会在重载中途
+	// 测到假失败、修复又去重载，互相打架。
+	go func() {
+		if dns {
+			a.scheduleDNSReady()
+			for i := 0; i < 100; i++ {
+				a.mu.Lock()
+				reloading, pending := a.dnsReload, a.dnsReadyPending
+				a.mu.Unlock()
+				if !reloading && !pending {
+					break
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+		if selfCheck {
+			a.runSelfCheck(false)
+		}
 	}()
 }
 
@@ -287,6 +382,20 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 		}
 	}
 
+	// 直连全败：探测到本地代理/机场前置时，自动改走经本地代理拨
+	// MASQUE 端点（dialer-proxy 变体），不用用户手动折腾。
+	a.mu.Lock()
+	altNames := append([]string(nil), a.altNames...)
+	a.mu.Unlock()
+	if len(altNames) > 0 && a.alive(gen, ctx) {
+		if a.tryWarpViaAlt(ctx, gen, eps, pref, manual, lastGood, homeOn, altNames) {
+			return nil
+		}
+		if !a.alive(gen, ctx) {
+			return ctx.Err()
+		}
+	}
+
 	// 全败：逐条真拨号诊断
 	a.setWarpProgress(gen, 92, "端点全不通，逐条诊断中…")
 	var diagNames []string
@@ -296,16 +405,90 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 			break
 		}
 	}
-	a.diagnoseFronts(ctx, diagNames)
+	diagLines := a.diagnoseFronts(ctx, diagNames)
 	a.mu.Lock()
 	probeErr := a.lastProbeErr
 	a.mu.Unlock()
+	if strings.TrimSpace(probeErr) == "" {
+		if len(diagLines) > 0 {
+			probeErr = diagLines[0]
+		} else {
+			probeErr = "端点测速超时无响应（端点被墙或 UDP/TCP 被丢弃）"
+		}
+	}
 	if !homeOn {
 		a.kernel.Stop()
 		a.teardownTakeover()
 	}
 	_ = ctrl
-	return fmt.Errorf("所有端点都连不通（%s）。可点一键修复、刷新端点换一批、导入备份密钥，或先开本地加速软件再重试", probeErr)
+	if len(altNames) > 0 {
+		return fmt.Errorf("所有端点都连不通（%s），经本地代理（%s）拨也失败。请确认本地代理本身能打开国外网站，或刷新端点换一批、导入备份密钥后重试",
+			probeErr, altNames[0])
+	}
+	return fmt.Errorf("所有端点都连不通（%s）。请先打开本地代理软件（或在设置里填机场订阅）再重试，HomeLink 会自动经它拨 WARP 端点；也可刷新端点换一批、导入备份密钥",
+		probeErr)
+}
+
+// tryWarpViaAlt 直连全败后的本地代理前置回退：先选最快 alt 前置，
+// 再竞速「经本地代理」MASQUE 变体（H2/TCP 优先，socks 转发更稳），
+// 真流量验证通过才算连通。成功返回 true。
+func (a *App) tryWarpViaAlt(ctx context.Context, gen uint64, eps []model.Endpoint, pref, manual, lastGood string, homeOn bool, altNames []string) bool {
+	a.setWarpProgress(gen, 90, "直连不通，改走本地代理前置拨 WARP 端点…")
+	a.addProbeDiag("WARP 直连端点全不通，改走本地代理前置（" + altNames[0] + "）拨号")
+	ctrl := a.kernel.Control()
+	// 选最快 alt 前置进本地前置组。
+	if results := a.raceDelay(ctx, altNames, 5*time.Second, 250*time.Millisecond, 16, nil); len(results) > 0 {
+		best, bestDelay := "", 0
+		for _, r := range results {
+			if r.OK && (best == "" || r.Delay < bestDelay) {
+				best, bestDelay = r.Name, r.Delay
+			}
+		}
+		if best != "" {
+			sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			_ = ctrl.Select(sctx, kernel.GroupAlt, best)
+			cancel()
+		}
+	}
+	if !a.alive(gen, ctx) {
+		return false
+	}
+	// 变体候选：H2 在前、H3 在后，各取计划顺序，最多 16 条。
+	cands := warp.PlanCandidates(eps, pref, manual, lastGood)
+	var viaNames []string
+	for _, proto := range []string{"H2", "H3"} {
+		for _, c := range cands {
+			if c.Proto == proto && len(viaNames) < 16 {
+				viaNames = append(viaNames, kernel.ViaAltName(c.Name))
+			}
+		}
+	}
+	if len(viaNames) == 0 {
+		return false
+	}
+	results := a.raceDelay(ctx, viaNames, 6*time.Second, 250*time.Millisecond, 16, nil)
+	var alive []delayResult
+	for _, r := range results {
+		if r.OK {
+			alive = append(alive, r)
+		}
+	}
+	sort.Slice(alive, func(i, j int) bool { return alive[i].Delay < alive[j].Delay })
+	for i, r := range alive {
+		if i >= 3 || !a.alive(gen, ctx) {
+			break
+		}
+		a.setWarpProgress(gen, 94, "真流量验证经本地代理的端点…")
+		if a.verifyEndpoint(ctx, r.Name, homeOn) {
+			a.finalizeWarp(gen, r.Name, r.Delay)
+			a.mu.Lock()
+			a.modeNote = "WARP 直连不通，已改走本地代理前置拨号（" + altNames[0] + "）"
+			a.mu.Unlock()
+			return true
+		}
+		a.addProbeDiag(r.Name + "：经本地代理 delay 通但真流量不通，换下一条")
+	}
+	return false
 }
 
 // verifyEndpoint 切组后真流量探活。
@@ -320,7 +503,8 @@ func (a *App) verifyEndpoint(ctx context.Context, name string, homeOn bool) bool
 	if !homeOn {
 		_ = ctrl.Select(sctx, kernel.GroupExit, kernel.GroupWarp)
 	}
-	return a.probeTraffic(ctx)
+	// trace 通还要浏览路径通（域名 DNS+TLS+HTTP），否则不算连通。
+	return a.probeTraffic(ctx) && a.browseProbe(ctx)
 }
 
 func interleaveProto(results []delayResult) []delayResult {
@@ -378,12 +562,14 @@ func (a *App) finalizeWarp(gen uint64, name string, delay int) {
 		a.startedAt = time.Now()
 	}
 	homeOn := a.homeOn
+	baseName := strings.TrimSuffix(name, kernel.ViaAltSuffix)
 	for i := range a.endpointRank {
-		a.endpointRank[i].Current = a.endpointRank[i].Name == name
+		a.endpointRank[i].Current = a.endpointRank[i].Name == name || a.endpointRank[i].Name == baseName
 	}
 	a.warpResults = a.endpointRank
 	a.mu.Unlock()
-	warp.SaveLastGood(a.dir, name, delay)
+	// 上次成功记直连名，下次先试直连、通不过再走本地代理变体。
+	warp.SaveLastGood(a.dir, baseName, delay)
 	a.setWarpProgress(gen, 90, "已连通，正在接管流量…")
 	if !homeOn {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -424,17 +610,28 @@ func (a *App) startHome(ctx context.Context, gen uint64, op connectOp) error {
 		}
 	}
 	a.setHomeProgress(gen, 5, "准备家宽节点…")
+	// 家宽最终失败（含 ensureKernel 失败、超时）只停家宽：
+	// 出口切回 WARP 组并重新接管，绝不连累已通的连接①。
+	failFinal := func(err error) error {
+		a.mu.Lock()
+		warpOn := a.warpOn
+		a.mu.Unlock()
+		if warpOn {
+			a.restoreWarpExit()
+		}
+		return err
+	}
 	err := a.tryHomeCountry(ctx, gen, cc, op)
 	if err == nil {
 		return nil
 	}
 	if !a.alive(gen, ctx) {
-		return err
+		return failFinal(err)
 	}
 	// 兜底换国家
 	fallback := a.suggestCountry(cc)
 	if fallback == "" || fallback == cc {
-		return err
+		return failFinal(err)
 	}
 	a.mu.Lock()
 	a.homeFallbackNote = fmt.Sprintf("%s 家宽全拨不通，已自动换到 %s", cc, fallback)
@@ -442,7 +639,10 @@ func (a *App) startHome(ctx context.Context, gen uint64, op connectOp) error {
 	a.setHomeProgress(gen, 40, a.homeFallbackNote+"…")
 	op2 := op
 	op2.nodeIP = "" // 点选节点换国家后失效
-	return a.tryHomeCountry(ctx, gen, fallback, op2)
+	if err := a.tryHomeCountry(ctx, gen, fallback, op2); err != nil {
+		return failFinal(err)
+	}
+	return nil
 }
 
 func (a *App) suggestCountry(exclude string) string {
@@ -557,11 +757,13 @@ func (a *App) pickHome(ctx context.Context, gen uint64, cc string, op connectOp)
 			_ = ctrl.Select(sctx, kernel.GroupHome, r.Name)
 			_ = ctrl.Select(sctx, kernel.GroupExit, kernel.GroupHome)
 			scancel()
-			if a.probeTraffic(ctx) {
+			// 家宽硬门禁：trace 通且真实浏览（域名 DNS+TLS+HTTP 经家宽出口）通，
+			// 才算连通。只通 trace 的节点会假绿，换下一条。
+			if a.probeTraffic(ctx) && a.browseProbe(ctx) {
 				a.finalizeHome(gen, cc, r.Name, ipBy[r.Name], backups)
 				return nil
 			}
-			a.addProbeDiag(r.Name + "：拨通但真流量不通，继续等下一条")
+			a.addProbeDiag(r.Name + "：拨通但浏览验证不通（DNS/数据面），继续等下一条")
 			backups = append(backups, r.Name)
 			if !a.alive(gen, ctx) {
 				return ctx.Err()
@@ -605,9 +807,8 @@ func (a *App) homeFail(cc string) error {
 	warpOn := a.warpOn
 	a.mu.Unlock()
 	if warpOn {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		_ = a.kernel.Control().Select(ctx, kernel.GroupExit, kernel.GroupWarp)
-		cancel()
+		// 出口切回 WARP 组并重新接管（内核被重建弄死时还会拉回来）。
+		a.restoreWarpExit()
 	} else {
 		a.kernel.Stop()
 		a.teardownTakeover()
@@ -740,7 +941,11 @@ func (a *App) startHomeAndroid(ctx context.Context, gen uint64, op connectOp, cc
 		return nil
 	}
 	err := try(cc, op.nodeIP)
-	if err == nil || !a.alive(gen, ctx) {
+	if err == nil {
+		return nil
+	}
+	if !a.alive(gen, ctx) {
+		a.android.StopHome() // 只摘家宽链，回纯 WARP
 		return err
 	}
 	if fallback := a.suggestCountry(cc); fallback != "" && fallback != cc {
@@ -748,7 +953,12 @@ func (a *App) startHomeAndroid(ctx context.Context, gen uint64, op connectOp, cc
 		a.homeFallbackNote = fmt.Sprintf("%s 家宽全拨不通，已自动换到 %s", cc, fallback)
 		a.mu.Unlock()
 		a.setHomeProgress(gen, 40, a.homeFallbackNote+"…")
-		return try(fallback, "")
+		if err := try(fallback, ""); err != nil {
+			a.android.StopHome()
+			return err
+		}
+		return nil
 	}
+	a.android.StopHome()
 	return err
 }
