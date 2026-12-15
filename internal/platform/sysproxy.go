@@ -2,6 +2,7 @@ package platform
 
 import (
 	"net"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -68,4 +69,54 @@ func proxyPointsAt(server, addr string) bool {
 		}
 	}
 	return false
+}
+
+// shouldClearStaleOwnProxy 判断启动清残留是否可清：系统代理的每个条目
+// 都指向 HomeLink 自己端口，且该端口上没有活着的监听者。
+// 端口上还有监听（活着的自家内核，或别的软件占了同端口）时不清，
+// 免得把正在用的接管关掉；混有其他代理条目时也不整段关掉。
+func shouldClearStaleOwnProxy(server, ownAddr string, listening func(addr string) bool) bool {
+	if ownAddr == "" {
+		return false
+	}
+	entries := proxyEntries(server)
+	if len(entries) == 0 {
+		return false
+	}
+	for _, e := range entries {
+		if !strings.EqualFold(e, ownAddr) {
+			return false
+		}
+	}
+	return !listening(ownAddr)
+}
+
+// systemProxyEffective 判断注册表里的系统代理是否真的指向 ownAddr：
+// 开关开着、条目命中、且没有 PAC（AutoConfigURL）抢优先级。
+// 别的代理软件常留 PAC，只写 ProxyServer 浏览器根本不走 HomeLink。
+func systemProxyEffective(enable bool, server, autoConfigURL, ownAddr string) bool {
+	return enable && strings.TrimSpace(autoConfigURL) == "" && proxyPointsAt(server, ownAddr)
+}
+
+// pacLoopbackDead 判断 PAC 地址是否指向本机已失效端口（旧代理软件残留）。
+func pacLoopbackDead(autoConfigURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(autoConfigURL))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := u.Host
+	if u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "80")
+	}
+	return isLoopbackAddr(host) && !addrListening(host)
+}
+
+// addrListening 探测本机地址是否有 TCP 监听者在应答。
+func addrListening(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 350*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }

@@ -3,6 +3,8 @@
 package platform
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 
 	"golang.org/x/sys/windows"
@@ -12,10 +14,12 @@ import (
 const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
 var (
-	proxyMu       sync.Mutex
-	proxySaved    bool
-	proxyOrigOn   bool
-	proxyOrigAddr string
+	proxyMu           sync.Mutex
+	proxySaved        bool
+	proxyOrigOn       bool
+	proxyOrigAddr     string
+	proxyOrigPAC      string // 原 AutoConfigURL（PAC），接管时清掉、恢复时还原
+	proxyOrigOverride string // 原 ProxyOverride（绕过列表）
 
 	wininet               = windows.NewLazySystemDLL("wininet.dll")
 	procInternetSetOption = wininet.NewProc("InternetSetOptionW")
@@ -51,6 +55,11 @@ func SetSystemProxy(addr string) error {
 		if err == nil {
 			proxyOrigAddr = server
 		}
+		// PAC 与绕过列表也要保存：别的代理软件常留 AutoConfigURL，
+		// 只写 ProxyServer 时浏览器优先走 PAC，根本不进 HomeLink，
+		// 表现为开关变绿但网站打不开。接管时清 PAC、绕过只留本机。
+		proxyOrigPAC, _, _ = key.GetStringValue("AutoConfigURL")
+		proxyOrigOverride, _, _ = key.GetStringValue("ProxyOverride")
 		// 原代理已经指向 HomeLink 自己（上次异常退出残留）：按「原来没开代理」记，
 		// 否则断开时又把系统代理恢复到自己身上。
 		if proxyPointsAt(proxyOrigAddr, addr) {
@@ -59,6 +68,10 @@ func SetSystemProxy(addr string) error {
 		}
 		proxySaved = true
 	}
+	_ = key.DeleteValue("AutoConfigURL")
+	if err := key.SetStringValue("ProxyOverride", "<local>"); err != nil {
+		return err
+	}
 	if err := key.SetStringValue("ProxyServer", addr); err != nil {
 		return err
 	}
@@ -66,7 +79,33 @@ func SetSystemProxy(addr string) error {
 		return err
 	}
 	refreshWinINET()
+	// 写后回读验证：注册表实际值不对就不许报接管成功。
+	enable, _, err1 := key.GetIntegerValue("ProxyEnable")
+	server, _, err2 := key.GetStringValue("ProxyServer")
+	pac, _, _ := key.GetStringValue("AutoConfigURL")
+	if err1 != nil || err2 != nil || !systemProxyEffective(enable != 0, server, pac, addr) {
+		return fmt.Errorf("系统代理写入后回读不一致（开关=%d 地址=%q PAC=%q）", enable, server, pac)
+	}
 	return nil
+}
+
+// SystemProxyPointsAt 读注册表确认系统代理实际是否指向 ownAddr
+// （含 PAC 未抢优先级）。known=false 表示读不到、无法判断。
+func SystemProxyPointsAt(ownAddr string) (points, known bool) {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	key, err := openInternetSettings()
+	if err != nil {
+		return false, false
+	}
+	defer key.Close()
+	enable, _, err := key.GetIntegerValue("ProxyEnable")
+	if err != nil {
+		return false, false
+	}
+	server, _, _ := key.GetStringValue("ProxyServer")
+	pac, _, _ := key.GetStringValue("AutoConfigURL")
+	return systemProxyEffective(enable != 0, server, pac, ownAddr), true
 }
 
 // disableProxyLocked 关掉系统代理开关（保留 ProxyServer 字符串，与 Windows 设置里关开关一致）。
@@ -103,9 +142,23 @@ func restoreLocked(key registry.Key) (string, error) {
 		}
 		note = "已关掉系统代理，恢复直连"
 	}
+	// 还原接管前保存的 PAC 与绕过列表（原来没有就删掉我们写的）。
+	if strings.TrimSpace(proxyOrigPAC) != "" {
+		_ = key.SetStringValue("AutoConfigURL", proxyOrigPAC)
+	} else {
+		_ = key.DeleteValue("AutoConfigURL")
+	}
+	if proxyOrigOverride != "" {
+		_ = key.SetStringValue("ProxyOverride", proxyOrigOverride)
+	} else {
+		_ = key.DeleteValue("ProxyOverride")
+	}
+	refreshWinINET()
 	proxySaved = false
 	proxyOrigOn = false
 	proxyOrigAddr = ""
+	proxyOrigPAC = ""
+	proxyOrigOverride = ""
 	return note, nil
 }
 
@@ -141,6 +194,14 @@ func RecoverSystemProxy(ownAddr string) (string, error) {
 	if proxySaved {
 		return restoreLocked(key)
 	}
+	// 残留 PAC 指向已失效本机端口时，浏览器会被它劫走打不开网站，先清。
+	if pac, _, err := key.GetStringValue("AutoConfigURL"); err == nil && pacLoopbackDead(pac) {
+		_ = key.DeleteValue("AutoConfigURL")
+		refreshWinINET()
+		if enable, _, err := key.GetIntegerValue("ProxyEnable"); err != nil || enable == 0 {
+			return "已清掉残留的失效 PAC（" + pac + "），恢复直连", nil
+		}
+	}
 	enable, _, err := key.GetIntegerValue("ProxyEnable")
 	if err != nil || enable == 0 {
 		return "系统代理本来就是关的，网络是直连状态", nil
@@ -168,7 +229,9 @@ func RecoverSystemProxy(ownAddr string) (string, error) {
 }
 
 // ClearStaleOwnProxy 启动时清残留：上次异常退出可能把系统代理留在 HomeLink 自己的端口上，
-// 内核没跑时所有网站都会打不开。只清指向 ownAddr 的，不动其他代理。
+// 内核没跑时所有网站都会打不开。只清全部条目都指向 ownAddr、
+// 且 ownAddr 上没有活着的监听者（自家内核还在跑就不清）的，不动其他代理。
+// 调用方须先确认单实例，二次双击的进程不许走到这里。
 func ClearStaleOwnProxy(ownAddr string) {
 	if ownAddr == "" {
 		return
@@ -188,7 +251,7 @@ func ClearStaleOwnProxy(ownAddr string) {
 		return
 	}
 	server, _, err := key.GetStringValue("ProxyServer")
-	if err == nil && proxyPointsAt(server, ownAddr) {
+	if err == nil && shouldClearStaleOwnProxy(server, ownAddr, addrListening) {
 		_ = disableProxyLocked(key)
 	}
 }

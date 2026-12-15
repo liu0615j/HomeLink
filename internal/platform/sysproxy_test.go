@@ -54,3 +54,59 @@ func TestProxyAllLoopbackDead(t *testing.T) {
 		t.Errorf("空代理不应判 dead")
 	}
 }
+
+func TestShouldClearStaleOwnProxy(t *testing.T) {
+	dead := func(string) bool { return false }
+	alive := func(string) bool { return true }
+	own := "127.0.0.1:17890"
+	if !shouldClearStaleOwnProxy(own, own, dead) {
+		t.Error("指向自己且端口没监听应清")
+	}
+	if shouldClearStaleOwnProxy(own, own, alive) {
+		t.Error("自己端口上还有活监听（自家内核）不许清")
+	}
+	if shouldClearStaleOwnProxy("127.0.0.1:10808", own, dead) {
+		t.Error("指向别人的代理不许清")
+	}
+	if shouldClearStaleOwnProxy("http="+own+";https=127.0.0.1:10808", own, dead) {
+		t.Error("混有其他条目不许整段清")
+	}
+	if !shouldClearStaleOwnProxy("http="+own+";https="+own, own, dead) {
+		t.Error("全部条目指向自己且没监听应清")
+	}
+	if shouldClearStaleOwnProxy("", own, dead) {
+		t.Error("空代理不许清")
+	}
+}
+
+func TestSystemProxyEffectiveAndPAC(t *testing.T) {
+	own := "127.0.0.1:17890"
+	if !systemProxyEffective(true, own, "", own) {
+		t.Error("开关开+指向自己+无 PAC 应生效")
+	}
+	if systemProxyEffective(true, own, "http://127.0.0.1:10808/pac", own) {
+		t.Error("有 PAC 抢优先级时不应算生效（变绿打不开网站的成因）")
+	}
+	if systemProxyEffective(false, own, "", own) {
+		t.Error("开关关不应算生效")
+	}
+	if systemProxyEffective(true, "127.0.0.1:10808", "", own) {
+		t.Error("指向别人不应算生效")
+	}
+	// PAC 指向已失效本机端口应判 dead；非本机 PAC 不动。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := ln.Addr().String()
+	_ = ln.Close()
+	if !pacLoopbackDead("http://" + deadAddr + "/proxy.pac") {
+		t.Error("失效本机 PAC 应判 dead")
+	}
+	if pacLoopbackDead("http://10.0.0.2:8080/proxy.pac") {
+		t.Error("非本机 PAC 不应判 dead")
+	}
+	if pacLoopbackDead("") {
+		t.Error("空 PAC 不应判 dead")
+	}
+}

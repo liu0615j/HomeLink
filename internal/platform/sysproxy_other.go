@@ -15,3 +15,6 @@ func RecoverSystemProxy(ownAddr string) (string, error) {
 
 // ClearStaleOwnProxy 在非 Windows 上为空操作。
 func ClearStaleOwnProxy(ownAddr string) {}
+
+// SystemProxyPointsAt 在非 Windows 上无法判断（known=false）。
+func SystemProxyPointsAt(ownAddr string) (points, known bool) { return false, false }
