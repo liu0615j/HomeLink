@@ -181,9 +181,15 @@ var (
 	bgRefreshLast    time.Time
 )
 
-// FetchPool 取端点池：无手动端点且缓存 12 小时内、账号类型匹配时
-// 直接用缓存并后台单飞刷新；否则并行拉取各订阅合并，全失败依次
-// 用上次缓存、内置快照兜底，再做 IPv4 补齐与 24/24 上限截断。
+// minPoolSize 是端点池可用下限：低于它说明来源拉取/解析出了问题
+// （如只剩 1 条投稿中继），连接前必须先同步刷新并用缓存/快照补齐，
+// 不能拿着一两条就去竞速、全挂了才报错。
+const minPoolSize = 8
+
+// FetchPool 取端点池：无手动端点且缓存 12 小时内、账号类型匹配、
+// 且条数够用时直接用缓存并后台单飞刷新；缓存过少时同步刷新一次。
+// 刷新并行拉取各订阅合并，条数不足时合并上次缓存与内置快照补齐，
+// 全失败依次用上次缓存、内置快照兜底，再做上限截断。
 func FetchPool(ctx context.Context, dir string, s EndpointSettings, force bool) Pool {
 	s = s.normalized()
 	manual := ParseEndpointLines(s.Manual, "手动")
@@ -193,7 +199,7 @@ func FetchPool(ctx context.Context, dir string, s EndpointSettings, force bool) 
 			cache.Account == s.AccountType &&
 			time.Since(cache.At) < 12*time.Hour {
 			eps := capPool(filterByPref(FilterOfficial(cache.Endpoints), s.IPPref))
-			if len(eps) > 0 {
+			if len(eps) >= minPoolSize {
 				maybeBackgroundRefresh(dir, s)
 				return Pool{
 					Endpoints: eps,
@@ -201,6 +207,7 @@ func FetchPool(ctx context.Context, dir string, s EndpointSettings, force bool) 
 						len(eps), cache.At.Format("01-02 15:04")),
 				}
 			}
+			// 缓存只有一两条：同步刷新补齐后再连接，不走后台刷新碰运气。
 		}
 	}
 	return fetchPoolFresh(ctx, dir, s, manual)
@@ -311,11 +318,6 @@ func fetchPoolFresh(ctx context.Context, dir string, s EndpointSettings, manual 
 	var pool []model.Endpoint
 	if anySuccess && len(fetched) > 0 {
 		pool = append(append([]model.Endpoint(nil), manual...), fetched...)
-		if dir != "" {
-			writeEndpointCache(dir, endpointCacheDoc{
-				At: time.Now(), Account: s.AccountType, Endpoints: fetched,
-			})
-		}
 		info = fmt.Sprintf("端点池已更新（%s，%s）",
 			strings.Join(notes, "、"), time.Now().Format("15:04"))
 	} else {
@@ -340,39 +342,93 @@ func fetchPoolFresh(ctx context.Context, dir string, s EndpointSettings, manual 
 	pool = dedupeEndpoints(FilterOfficial(pool))
 	pool = filterByPref(pool, s.IPPref)
 
-	// IPv4 补齐：偏好非 v6、非 ZT 且 IPv4 少于 4 条时，
-	// 依次用上次缓存、内置快照补到至多 8 条。
-	if s.IPPref != "v6" && s.AccountType != "zt" && countFamily(pool, false) < 4 {
+	// 补齐：池子总条数不足下限，或（偏好非 v6、非 ZT 时）IPv4 少于 4 条，
+	// 就把上次缓存与内置快照合并进来补到下限。以前只在 IPv4<4 时补、
+	// 且补齐结果不进缓存，下一次读缓存又只剩拉到的那一两条。
+	needTopUp := len(pool) < minPoolSize ||
+		(s.IPPref != "v6" && s.AccountType != "zt" && countFamily(pool, false) < 4)
+	if needTopUp {
 		before := len(pool)
 		var donors []model.Endpoint
-		if haveCache {
+		if haveCache && cacheDoc.Account == s.AccountType {
 			donors = append(donors, cacheDoc.Endpoints...)
 		}
-		donors = append(donors, snapshotV4...)
+		if s.AccountType != "zt" && s.IPPref != "v6" {
+			donors = append(donors, snapshotV4...)
+		}
 		seen := make(map[string]bool, len(pool))
 		for _, e := range pool {
 			seen[e.Addr()] = true
 		}
-		for _, d := range FilterOfficial(donors) {
-			if countFamily(pool, false) >= 8 {
+		v4Need := s.IPPref != "v6" && s.AccountType != "zt"
+		for _, d := range filterByPref(FilterOfficial(donors), s.IPPref) {
+			if len(pool) >= minPoolSize && (!v4Need || countFamily(pool, false) >= 4) {
 				break
 			}
-			if isIPv6Host(d.Host) || seen[d.Addr()] {
+			if seen[d.Addr()] {
 				continue
 			}
 			seen[d.Addr()] = true
 			pool = append(pool, d)
 		}
 		if len(pool) > before {
-			info += fmt.Sprintf("；IPv4 不足，已补齐 %d 条", len(pool)-before)
+			info += fmt.Sprintf("；端点不足，已用缓存/快照补齐 %d 条", len(pool)-before)
 		}
 	}
 
 	pool = capPool(pool)
+
+	// 写缓存：存补齐后的池子（不含手动），且绝不用更小的池子覆盖
+	// 已有的大缓存——某次来源只返回 1 条时，旧缓存要留着兜底。
+	if dir != "" && anySuccess && len(fetched) > 0 {
+		manualAddr := make(map[string]bool, len(manual))
+		for _, e := range manual {
+			manualAddr[e.Addr()] = true
+		}
+		var candidate []model.Endpoint
+		for _, e := range pool {
+			if !manualAddr[e.Addr()] {
+				candidate = append(candidate, e)
+			}
+		}
+		oldCount := 0
+		if haveCache && cacheDoc.Account == s.AccountType {
+			oldCount = len(FilterOfficial(cacheDoc.Endpoints))
+		}
+		if len(candidate) >= oldCount && len(candidate) > 0 {
+			writeEndpointCache(dir, endpointCacheDoc{
+				At: time.Now(), Account: s.AccountType, Endpoints: candidate,
+			})
+		}
+	}
 	return Pool{Endpoints: pool, Info: info}
 }
 
+// fetchEndpointText 拉一个端点订阅，失败重试一次（来源偶发超时/重置
+// 不应直接让池子少一大截）。单次 4 秒，两次最坏约 8 秒，各来源并行。
 func fetchEndpointText(ctx context.Context, rawURL string) (string, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+		body, err := fetchEndpointTextOnce(ctx, rawURL)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return "", lastErr
+}
+
+func fetchEndpointTextOnce(ctx context.Context, rawURL string) (string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)

@@ -377,7 +377,8 @@ func TestFetchPool(t *testing.T) {
 	s.Links["ipv6"] = v6srv.URL
 	s.Manual = "198.51.100.1:443"
 	pool := FetchPool(context.Background(), dir, s, true)
-	if len(pool.Endpoints) != 5 {
+	// 手动 1 + 拉到 4 条不足下限 8，用内置快照补齐到 8。
+	if len(pool.Endpoints) != 8 {
 		t.Fatalf("池大小 = %d: %+v (%s)", len(pool.Endpoints), pool.Endpoints, pool.Info)
 	}
 	if pool.Endpoints[0].Label != "手动" {
@@ -388,26 +389,31 @@ func TestFetchPool(t *testing.T) {
 			t.Errorf("官方段漏入池: %+v", e)
 		}
 	}
-	// 缓存已写（不含手动）。
+	// 缓存已写补齐后的池子（不含手动）：拉到 4 + 快照补 3 = 7。
 	cache, ok := readEndpointCache(dir)
-	if !ok || len(cache.Endpoints) != 4 {
+	if !ok || len(cache.Endpoints) != 7 {
 		t.Errorf("端点缓存错: %+v", cache)
 	}
 
-	// 缓存命中：无手动、不强制，直接用缓存。
+	// 缓存 7 条仍不足下限：不直接用，同步刷新补齐到 8。
 	bgRefreshMu.Lock()
 	bgRefreshLast = time.Now() // 抑制后台刷新干扰
 	bgRefreshMu.Unlock()
 	s.Manual = ""
 	pool = FetchPool(context.Background(), dir, s, false)
-	if len(pool.Endpoints) != 4 || !strings.Contains(pool.Info, "缓存") {
+	if len(pool.Endpoints) != 8 {
+		t.Errorf("缓存过少应同步刷新补齐: %+v %s", pool.Endpoints, pool.Info)
+	}
+	// 现在缓存已补齐到 8，命中缓存直接用。
+	pool = FetchPool(context.Background(), dir, s, false)
+	if len(pool.Endpoints) != 8 || !strings.Contains(pool.Info, "缓存") {
 		t.Errorf("缓存命中错: %+v %s", pool.Endpoints, pool.Info)
 	}
-	// v4 偏好过滤掉 v6。
+	// v4 偏好过滤掉 v6 后只剩 7 条，同样同步刷新补齐（含快照第 4 条）。
 	s.IPPref = "v4"
 	pool = FetchPool(context.Background(), dir, s, false)
-	if len(pool.Endpoints) != 3 {
-		t.Errorf("v4 偏好过滤错: %+v", pool.Endpoints)
+	if countFamily(pool.Endpoints, true) != 0 || len(pool.Endpoints) < 7 {
+		t.Errorf("v4 偏好过滤/补齐错: %+v %s", pool.Endpoints, pool.Info)
 	}
 }
 
@@ -513,5 +519,79 @@ func TestLastGood(t *testing.T) {
 	SaveLastGood(dir, "官方·H3 162.159.200.1:443", 10)
 	if name, _ := LoadLastGood(dir); name != "" {
 		t.Errorf("官方段不应记录: %s", name)
+	}
+}
+
+// 回归（tai v5）：缓存只剩 1 条投稿中继时，连接前必须同步刷新并用
+// 内置快照补齐，不能拿着 1 条直接去竞速。
+func TestFetchPoolTinyCacheRefreshesAndTopsUp(t *testing.T) {
+	dir := t.TempDir()
+	writeEndpointCache(dir, endpointCacheDoc{
+		At: time.Now(), Account: "warp",
+		Endpoints: []model.Endpoint{{Host: "47.236.6.10", Port: 8883, Label: "投稿中继"}},
+	})
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close()
+	s := defaultEndpointSettings()
+	s.Links["relay"] = deadURL
+	s.Links["ipv6"] = deadURL
+	pool := FetchPool(context.Background(), dir, s, false)
+	// 来源全失败：缓存 1 条 + 内置快照 4 条补齐，不再是 1 条。
+	if len(pool.Endpoints) < 5 {
+		t.Fatalf("1 条缓存应刷新补齐，得到 %d 条: %+v (%s)", len(pool.Endpoints), pool.Endpoints, pool.Info)
+	}
+	foundSnapshot := false
+	for _, e := range pool.Endpoints {
+		if e.Label == "优选快照" {
+			foundSnapshot = true
+		}
+	}
+	if !foundSnapshot {
+		t.Errorf("应含内置快照补齐: %+v", pool.Endpoints)
+	}
+}
+
+// 来源只返回 1 条时，补齐结果要进缓存，且不能把已有大缓存覆盖小。
+func TestFetchPoolSmallFetchKeepsBigCache(t *testing.T) {
+	dir := t.TempDir()
+	var big []model.Endpoint
+	for i := 0; i < 10; i++ {
+		big = append(big, model.Endpoint{Host: fmt.Sprintf("203.0.113.%d", 30+i), Port: 443, Label: "投稿中继"})
+	}
+	writeEndpointCache(dir, endpointCacheDoc{At: time.Now(), Account: "warp", Endpoints: big})
+	one := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, "203.0.113.99:443")
+	}))
+	defer one.Close()
+	s := defaultEndpointSettings()
+	s.Links["relay"] = one.URL
+	s.Links["ipv6"] = one.URL
+	s.IPPref = "v4"
+	pool := FetchPool(context.Background(), dir, s, true)
+	if len(pool.Endpoints) < minPoolSize {
+		t.Fatalf("只拉到 1 条应合并缓存补齐到下限，得到 %d: %s", len(pool.Endpoints), pool.Info)
+	}
+	cache, ok := readEndpointCache(dir)
+	if !ok || len(cache.Endpoints) < 10 {
+		t.Errorf("大缓存不应被小池覆盖: %+v", cache)
+	}
+}
+
+// 来源第一次失败、第二次成功时应重试拿到。
+func TestFetchEndpointTextRetries(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprintln(w, "203.0.113.50:443")
+	}))
+	defer srv.Close()
+	body, err := fetchEndpointText(context.Background(), srv.URL)
+	if err != nil || !strings.Contains(body, "203.0.113.50") || calls != 2 {
+		t.Errorf("重试拉取错: body=%q err=%v calls=%d", body, err, calls)
 	}
 }
