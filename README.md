@@ -101,7 +101,7 @@ Windows job 拉官方 Mihomo compatible zip 内嵌后出 `家链.exe` 并打
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v5（安卓 versionCode 5 / versionName 1.0.4）。
+  当前版本 v6（安卓 versionCode 6 / versionName 1.0.5）。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，
