@@ -3,6 +3,7 @@ package kernel
 import (
 	"net"
 	"testing"
+	"time"
 )
 
 func TestResolvePortsFree(t *testing.T) {
@@ -64,5 +65,21 @@ func TestResolvePortsOccupied(t *testing.T) {
 	}
 	if gm == gc || gm == gd || gc == gd {
 		t.Errorf("三端口不应重复: %d/%d/%d", gm, gc, gd)
+	}
+}
+
+func TestWaitPortsFree(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	// 端口还占着：短超时应返回 false。
+	if WaitPortsFree(port, port+1, port+2, 150*time.Millisecond) {
+		t.Errorf("端口被占时 WaitPortsFree 应为 false")
+	}
+	ln.Close()
+	if !WaitPortsFree(port, port+1, port+2, 2*time.Second) {
+		t.Errorf("端口释放后 WaitPortsFree 应为 true")
 	}
 }

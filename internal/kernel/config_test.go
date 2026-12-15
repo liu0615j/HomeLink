@@ -87,9 +87,23 @@ func TestBuildConfigStructure(t *testing.T) {
 			t.Errorf("配置缺 %q", want)
 		}
 	}
-	// H3 省略 network，H2 写 network: h2 —— 2 端点各一条 h2。
-	if n := strings.Count(yaml, "network: h2"); n != 2 {
-		t.Errorf("network: h2 应出现 2 次，得到 %d", n)
+	// H3 省略 network，H2 写 network: h2 —— 2 端点直连+经本地代理变体各一条 h2。
+	if n := strings.Count(yaml, "network: h2"); n != 4 {
+		t.Errorf("network: h2 应出现 4 次，得到 %d", n)
+	}
+	// 有 alt 前置时生成经本地代理变体：dialer-proxy 指向本地前置组，
+	// 变体名带后缀且进 WARP 出口组。
+	if !strings.Contains(yaml, `dialer-proxy: "本地前置"`) {
+		t.Errorf("缺经本地代理变体的 dialer-proxy")
+	}
+	if !strings.Contains(yaml, "优选·H2 188.114.96.1:443·经本地代理") {
+		t.Errorf("缺经本地代理变体条目")
+	}
+	if !strings.Contains(yaml, `name: "本地前置"`) {
+		t.Errorf("缺本地前置组")
+	}
+	if ViaAltName("优选·H2 188.114.96.1:443") != "优选·H2 188.114.96.1:443·经本地代理" {
+		t.Errorf("ViaAltName 不对")
 	}
 	if strings.Contains(yaml, "network: h3") {
 		t.Errorf("不应写 network: h3")

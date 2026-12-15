@@ -8,14 +8,21 @@ import (
 	"homelink/internal/model"
 )
 
-// 五个 select 组的名字，面板与引擎共用同一套称呼。
+// select 组的名字，面板与引擎共用同一套称呼。
 const (
 	GroupWarp      = "WARP出口"
 	GroupFront     = "前置池"
 	GroupFrontTest = "前置测速"
 	GroupHome      = "家宽出口"
 	GroupExit      = "当前出口"
+	GroupAlt       = "本地前置" // 只含本地代理/机场 alt 条目，供 MASQUE 经本地代理拨号
 )
+
+// ViaAltSuffix 是「MASQUE 经本地代理拨号」变体条目的名字后缀。
+const ViaAltSuffix = "·经本地代理"
+
+// ViaAltName 返回直连 MASQUE 条目对应的经本地代理变体名。
+func ViaAltName(name string) string { return name + ViaAltSuffix }
 
 // AltEntry 是一条已渲染好的前置条目（本地代理或订阅节点）。
 // YAML 为 proxies 条目的字段逐行文本，不含前导 "- "。
@@ -189,36 +196,57 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 	// ---- proxies ----
 	var entries []string // 每条已含 "  - " 前缀的多行文本
 
+	// 有没有可用的 alt 前置（决定要不要生成经本地代理的 MASQUE 变体）。
+	hasAlt := false
+	for _, alt := range in.Alt {
+		if strings.TrimSpace(alt.YAML) != "" && alt.Name != "" {
+			hasAlt = true
+			break
+		}
+	}
+	var viaAltNames []string
 	if in.Account != nil {
+		masqueEntry := func(name string, ep model.Endpoint, proto string, viaAlt bool) string {
+			var e strings.Builder
+			fmt.Fprintf(&e, "  - name: %s\n", yamlQuote(name))
+			e.WriteString("    type: masque\n")
+			fmt.Fprintf(&e, "    server: %s\n", yamlQuote(ep.Host))
+			fmt.Fprintf(&e, "    port: %d\n", ep.Port)
+			if proto == "H2" {
+				// H3 省略 network 即 QUIC/UDP；写 h3 是未知值。
+				e.WriteString("    network: h2\n")
+			}
+			fmt.Fprintf(&e, "    sni: %s\n", model.MasqueSNI)
+			fmt.Fprintf(&e, "    private-key: %s\n", yamlQuote(in.Account.PrivateKey))
+			fmt.Fprintf(&e, "    public-key: %s\n", yamlQuote(in.Account.PublicKey))
+			if v4 := withPrefixLen(in.Account.V4, 32); v4 != "" {
+				fmt.Fprintf(&e, "    ip: %s\n", yamlQuote(v4))
+			}
+			if v6 := withPrefixLen(in.Account.V6, 128); v6 != "" {
+				fmt.Fprintf(&e, "    ipv6: %s\n", yamlQuote(v6))
+			}
+			e.WriteString("    handshake-timeout: 5\n")
+			e.WriteString("    udp: true\n")
+			fmt.Fprintf(&e, "    mtu: %d\n", model.TunnelMTU)
+			e.WriteString("    congestion-controller: bbr\n")
+			e.WriteString("    cwnd: 64\n")
+			e.WriteString("    bbr-profile: standard\n")
+			if viaAlt {
+				// 直连端点全被墙时，经本地代理/机场前置拨 MASQUE 端点。
+				fmt.Fprintf(&e, "    dialer-proxy: %s\n", yamlQuote(GroupAlt))
+			}
+			return strings.TrimRight(e.String(), "\n")
+		}
 		for _, ep := range in.Endpoints {
 			for _, proto := range []string{"H3", "H2"} {
 				name := model.EndpointName(ep, proto)
 				masqueNames = append(masqueNames, name)
-				var e strings.Builder
-				fmt.Fprintf(&e, "  - name: %s\n", yamlQuote(name))
-				e.WriteString("    type: masque\n")
-				fmt.Fprintf(&e, "    server: %s\n", yamlQuote(ep.Host))
-				fmt.Fprintf(&e, "    port: %d\n", ep.Port)
-				if proto == "H2" {
-					// H3 省略 network 即 QUIC/UDP；写 h3 是未知值。
-					e.WriteString("    network: h2\n")
+				entries = append(entries, masqueEntry(name, ep, proto, false))
+				if hasAlt {
+					via := ViaAltName(name)
+					viaAltNames = append(viaAltNames, via)
+					entries = append(entries, masqueEntry(via, ep, proto, true))
 				}
-				fmt.Fprintf(&e, "    sni: %s\n", model.MasqueSNI)
-				fmt.Fprintf(&e, "    private-key: %s\n", yamlQuote(in.Account.PrivateKey))
-				fmt.Fprintf(&e, "    public-key: %s\n", yamlQuote(in.Account.PublicKey))
-				if v4 := withPrefixLen(in.Account.V4, 32); v4 != "" {
-					fmt.Fprintf(&e, "    ip: %s\n", yamlQuote(v4))
-				}
-				if v6 := withPrefixLen(in.Account.V6, 128); v6 != "" {
-					fmt.Fprintf(&e, "    ipv6: %s\n", yamlQuote(v6))
-				}
-				e.WriteString("    handshake-timeout: 5\n")
-				e.WriteString("    udp: true\n")
-				fmt.Fprintf(&e, "    mtu: %d\n", model.TunnelMTU)
-				e.WriteString("    congestion-controller: bbr\n")
-				e.WriteString("    cwnd: 64\n")
-				e.WriteString("    bbr-profile: standard\n")
-				entries = append(entries, strings.TrimRight(e.String(), "\n"))
 			}
 		}
 	}
@@ -334,7 +362,8 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 	}
 
 	// ---- proxy-groups ----
-	frontMembers := append(append([]string{}, masqueNames...), altNames...)
+	warpMembers := append(append([]string{}, masqueNames...), viaAltNames...)
+	frontMembers := append(append([]string{}, warpMembers...), altNames...)
 	exitMembers := []string{GroupWarp}
 	if len(homeNames) > 0 {
 		exitMembers = append(exitMembers, GroupHome)
@@ -343,7 +372,8 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 		name    string
 		members []string
 	}{
-		{GroupWarp, masqueNames},
+		{GroupAlt, altNames},
+		{GroupWarp, warpMembers},
 		{GroupFront, frontMembers},
 		{GroupFrontTest, frontMembers},
 		{GroupHome, homeNames},

@@ -29,6 +29,21 @@ func udpFree(port int) bool {
 	return true
 }
 
+// WaitPortsFree 等三端口全部可绑（自家内核刚停、端口释放有延迟时用），
+// 最多等 timeout；全部空闲返回 true。
+func WaitPortsFree(mixed, ctrl, dns int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if tcpFree(mixed) && tcpFree(ctrl) && udpFree(dns) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // ResolvePorts 做端口自愈：任一端口被占先清自家孤儿内核并等释放，
 // 仍被占则向后找空闲端口（200 个以内）。返回最终三端口与说明（无事为空串）。
 func ResolvePorts(mixed, ctrl, dns int) (int, int, int, string) {
