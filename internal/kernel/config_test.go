@@ -237,3 +237,22 @@ func TestBuildConfigEmptyAndTunFD(t *testing.T) {
 		}
 	}
 }
+
+// 回归：生产方曾传入已带列表标记与缩进的 Alt YAML，BuildConfig 再加一层
+// "- " 会生成嵌套列表，内核预检报 cannot unmarshal !!seq into map。
+func TestBuildConfigAltWithListMarker(t *testing.T) {
+	in := testInput()
+	in.Alt = []AltEntry{
+		{Name: "本地代理-10808", YAML: "  - name: 本地代理-10808\n    type: socks5\n    server: 127.0.0.1\n    port: 10808\n    udp: true\n"},
+	}
+	yaml, _, alt, _, _ := BuildConfig(in)
+	if len(alt) != 1 {
+		t.Fatalf("alt 名不对: %v", alt)
+	}
+	if strings.Contains(yaml, "-   -") || strings.Contains(yaml, "- - name") {
+		t.Errorf("alt 条目出现嵌套列表:\n%s", yaml)
+	}
+	if !strings.Contains(yaml, "  - name: 本地代理-10808\n    type: socks5\n    server: 127.0.0.1\n    port: 10808\n") {
+		t.Errorf("alt 条目渲染不对:\n%s", yaml)
+	}
+}
