@@ -1,0 +1,128 @@
+name: Build HomeLink
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows 便携包
+    runs-on: windows-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: 确定版本号
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/*") {
+            $v = $env:GITHUB_REF -replace "refs/tags/", ""
+          } else {
+            $v = "v1"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: 拉取官方 Mihomo 内核（compatible 构建，兼容无 AVX2 的老 CPU）
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force internal/kernel/assets | Out-Null
+          $url = "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip"
+          Invoke-WebRequest -Uri $url -OutFile "internal/kernel/assets/mihomo-windows-amd64-compatible-v1.19.34.zip"
+          Get-Item "internal/kernel/assets/mihomo-windows-amd64-compatible-v1.19.34.zip"
+
+      - name: 构建 家链.exe
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
+
+      - name: 打包 zip
+        shell: pwsh
+        run: |
+          $zip = "HomeLink-Windows-${{ steps.ver.outputs.version }}.zip"
+          Compress-Archive -Path "家链.exe" -DestinationPath $zip -Force
+          Get-Item $zip
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeLink-Windows-${{ steps.ver.outputs.version }}
+          path: HomeLink-Windows-*.zip
+          if-no-files-found: error
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备 Android SDK build-tools
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "SDK: $SDK_ROOT"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: 准备签名钥匙（有 Secret 用正式钥匙，没有就生成 debug 钥匙）
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+            {
+              echo "KEYSTORE_FILE=$RUNNER_TEMP/signing/release.keystore"
+              echo "KEYSTORE_PASS=$ANDROID_KEYSTORE_PASS"
+              echo "KEY_PASS=$ANDROID_KEY_PASS"
+              echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-homelink}"
+            } >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/signing/debug.keystore" \
+              -storepass android -keypass android \
+              -alias homelink -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=HomeLink Debug, O=HomeLink, C=CN"
+            {
+              echo "KEYSTORE_FILE=$RUNNER_TEMP/signing/debug.keystore"
+              echo "KEYSTORE_PASS=android"
+              echo "KEY_PASS=android"
+              echo "KEY_ALIAS=homelink"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: 构建 APK
+        run: bash android-app/build.sh
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeLink-Android
+          path: android-app/build/HomeLink-Android-*.apk
+          if-no-files-found: error
