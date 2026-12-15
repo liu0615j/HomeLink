@@ -74,7 +74,7 @@ func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP str
 	if a.kernel.Running() {
 		a.kernel.Stop()
 	}
-	if err := a.kernel.Start(ctx, yaml, secret, mixed, ctrl, dns, 0); err != nil {
+	if err := a.kernel.Start(ctx, yaml, secret, mixed, ctrl, dns, -1); err != nil {
 		return err
 	}
 	a.mu.Lock()
