@@ -777,7 +777,8 @@ function render(){
     if(isAndroid)take=S.vpnOn?"当前接管：全机接管（VPN）已开启":"当前接管：本地代理端口（VPN 未开启）";
     else if(S.tunOn)take="当前接管：虚拟网卡 TUN（全机流量）";
     else if(S.sysProxyOn)take="当前接管：系统代理";
-    else take="当前接管：仅代理端口";
+    else if(S.takeoverMode==="port")take="当前接管：仅代理端口";
+    else take="当前接管：正在接管…";
   }
   $("takeoverLine").textContent=take;
 
