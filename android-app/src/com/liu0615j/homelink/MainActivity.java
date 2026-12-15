@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.net.VpnService;
 import android.os.Build;
@@ -19,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
@@ -75,6 +77,14 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         root = new FrameLayout(this);
+        root.setBackgroundColor(Color.WHITE);
+        getWindow().setStatusBarColor(Color.WHITE);
+        getWindow().setNavigationBarColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= 23) {
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -156,6 +166,7 @@ public class MainActivity extends Activity {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
+        column.setBackgroundColor(Color.WHITE);
         int pad = (int) (28 * getResources().getDisplayMetrics().density);
         column.setPadding(pad, pad, pad, pad);
         return column;
@@ -166,6 +177,7 @@ public class MainActivity extends Activity {
         ProgressBar spinner = new ProgressBar(this);
         TextView text = new TextView(this);
         text.setText("家链正在启动，稍等几秒…");
+        text.setTextColor(Color.BLACK);
         text.setGravity(Gravity.CENTER);
         column.addView(spinner);
         column.addView(text);
@@ -178,6 +190,7 @@ public class MainActivity extends Activity {
         LinearLayout column = centeredColumn();
         TextView text = new TextView(this);
         text.setText("面板服务没起来。可能是后台进程被系统杀了，点重试再拉一次；还不行就把应用从最近任务里划掉重开。");
+        text.setTextColor(Color.BLACK);
         text.setGravity(Gravity.CENTER);
         Button retry = new Button(this);
         retry.setText("重试");
@@ -196,6 +209,7 @@ public class MainActivity extends Activity {
     private void showWeb() {
         if (webView != null) return;
         webView = new WebView(this);
+        webView.setBackgroundColor(Color.WHITE);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
