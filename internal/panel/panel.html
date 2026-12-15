@@ -567,6 +567,14 @@ function toast(msg,ms){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms||3000);
 }
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+/* 测速结果行是对象 {name,delay,ok,note}，不能直接 esc(对象)（会显示 [object Object]） */
+function resultText(r){
+  if(r==null)return "";
+  if(typeof r==="string")return r;
+  const name=r.name||"";
+  const detail=r.ok?(r.delay?r.delay+" ms":"已连通"):(r.note||"不可用");
+  return name?(name+"："+detail):detail;
+}
 async function postJSON(url,body,timeoutMs){
   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),timeoutMs||15000);
   try{
@@ -745,14 +753,17 @@ function render(){
   /* ---- 首页 ---- */
   let cur="未连接",curSub="点右侧开关，一次启动两段线路";
   if(homeOn){cur=S.currentHome||"住宅出口";curSub=S.exitIP?("出口 IP "+S.exitIP):"住宅出口已接通";}
+  else if(warpOn){cur=S.warpFront||"WARP 出口";
+    curSub=homeStarting?("住宅出口连接中："+(S.homePhase||"拨号中…"))
+      :((S.warpDelay?S.warpDelay+" ms · ":"")+(S.warpExitIP?("出口 IP "+S.warpExitIP):"WARP 已接通"));}
   else if(homeStarting){cur="正在连接住宅出口";curSub=S.homePhase||"拨号中…";}
-  else if(warpOn){cur=S.warpFront||"WARP 出口";curSub=((S.warpDelay?S.warpDelay+" ms · ":"")+(S.warpExitIP?("出口 IP "+S.warpExitIP):"WARP 已接通"));}
   else if(warpStarting){cur="正在连接 WARP";curSub=S.warpPhase||"测速选端点中…";}
   $("homeCur").textContent=cur;$("homeCurSub").textContent=curSub;
   const big=$("bigBtn");
-  big.classList.toggle("connected",anyOn&&!anyStarting);
-  big.classList.toggle("busy",anyStarting);
-  $("bigState").textContent=anyStarting?"连接中":(anyOn?"已连接":"未连接");
+  /* WARP（或家宽）已通就变绿：家宽还在连接中只在副标题/进度里显示，不压住绿色 */
+  big.classList.toggle("connected",anyOn);
+  big.classList.toggle("busy",anyStarting&&!anyOn);
+  $("bigState").textContent=anyOn?"已连接":(anyStarting?"连接中":"未连接");
   $("bigHint").textContent=anyStarting?(((homeStarting?S.homePhase:S.warpPhase)||"连接中")+" · 点击断开")
     :(anyOn?"点击断开":"点击开关启动");
   const pct=homeStarting?(S.homePct||5):(warpStarting?(S.warpPct||5):0);
@@ -776,6 +787,7 @@ function render(){
   if(anyOn||anyStarting){
     if(isAndroid)take=S.vpnOn?"当前接管：全机接管（VPN）已开启":"当前接管：本地代理端口（VPN 未开启）";
     else if(S.tunOn)take="当前接管：虚拟网卡 TUN（全机流量）";
+    else if(S.sysProxyOn&&S.sysProxyVerified===false)take="当前接管：系统代理未生效（守护会自动修复）";
     else if(S.sysProxyOn)take="当前接管：系统代理";
     else if(S.takeoverMode==="port")take="当前接管：仅代理端口";
     else take="当前接管：正在接管…";
@@ -896,7 +908,7 @@ function renderWarp(on,starting){
       toast(r.note||r.error||"已指定");setTimeout(poll,800);
     }catch(e){toast("指定失败");}
   });
-  $("warpResults").innerHTML=(S.warpResults||[]).map(t=>"<li>"+esc(t)+"</li>").join("");
+  $("warpResults").innerHTML=(S.warpResults||[]).map(t=>"<li>"+esc(resultText(t))+"</li>").join("");
   $("warpError").textContent=S.warpError||"";
   $("warpBugBtn").style.display=S.warpError?"":"none";
 }
@@ -989,7 +1001,7 @@ function renderHome(on,starting,warpOn){
     sug.textContent="一键切到"+(S.homeSuggestLabel||CC_NAMES[S.homeSuggestCC]||S.homeSuggestCC)+"并开启";
     sug.onclick=()=>{selectedCC=S.homeSuggestCC;userPickedCC=true;pickedNodeIP="";startHome(S.homeSuggestCC);};
   }else sug.style.display="none";
-  $("homeRank").innerHTML=(S.homeRank||[]).map(t=>"<li>"+esc(t)+"</li>").join("");
+  $("homeRank").innerHTML=(S.homeRank||[]).map(t=>"<li>"+esc(resultText(t))+"</li>").join("");
   $("homeError").textContent=S.lastError||"";
   $("homeBugBtn").style.display=S.lastError?"":"none";
 }
