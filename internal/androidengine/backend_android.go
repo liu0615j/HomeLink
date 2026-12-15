@@ -160,11 +160,10 @@ func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []m
 		proto string
 	}
 	var attempts []attempt
+	// H3/H2 交错尝试：UDP 被封时也能很快轮到 TCP 的 H2，
+	// 不能先把全部 H3 排完再截断（那样 H2 永远轮不到）。
 	for _, e := range candidates {
-		attempts = append(attempts, attempt{e, "H3"})
-	}
-	for _, e := range candidates {
-		attempts = append(attempts, attempt{e, "H2"})
+		attempts = append(attempts, attempt{e, "H3"}, attempt{e, "H2"})
 	}
 	if len(attempts) > 8 {
 		attempts = attempts[:8]
@@ -209,7 +208,9 @@ func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []m
 		report(75, "隧道已通，等待 VPN 授权…")
 
 		// 先连通再请求 TUN fd；60s 超时、可被 ctx 取消。
-		sockPath := filepath.Join(b.dataDir, "link", "vpn-fd.sock")
+		// dataDir 本身已是 files/link（见 engine.DataDir），Java 壳连的也是
+		// files/link/vpn-fd.sock，这里不能再拼一层 link。
+		sockPath := filepath.Join(b.dataDir, "vpn-fd.sock")
 		tun, err := b.requestTunFd(ctx, sockPath)
 		if err != nil {
 			ipConn.Close()
