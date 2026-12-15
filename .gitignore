@@ -1,0 +1,6 @@
+internal/kernel/assets/*.zip
+internal/kernel/assets/*.gz
+dist/
+*.exe
+android-app/build/
+android-app/native/

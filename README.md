@@ -1,0 +1,111 @@
+# 家链 HomeLink
+
+把 Cloudflare WARP 前置和志愿者家宽节点链在一起的小工具：先拨通 WARP（连接①），
+再经它拨进一台家庭宽带节点（连接②），出口看起来就是普通家宽。
+Windows 和 Android 都能用，面板是本机网页，六页：首页 / WARP / 住宅 / 账户 / 设置 / 日志，
+另有一个旧版节点列表页可以手动挑节点、下载 OpenVPN 配置。
+
+> 本项目是**功能复刻、代码重写**的学习项目：功能与交互按既有产品行为重新实现，
+> 代码、界面与文案全部重新编写。**非商业学习用途**，请勿用于商业目的。
+> 家宽节点来自公开的志愿者列表 [vpngate.net](https://www.vpngate.net/)。
+
+## 功能
+
+- **连接① WARP**：MASQUE 隧道，端点并行测速自动选最快，H3/H2 双协议，
+  IPv4/IPv6 偏好可调，刷新端点可全量真测并自动切换。
+- **连接② 住宅出口**：经前置链式拨 VPN Gate 家宽 OpenVPN 节点，
+  按国家挑、可点选指定节点，断线自动接上预热备用，钉死模式可固定出口 IP。
+  填了订阅链接或本机已有代理时，②可以不等①直接开。
+- **一键双连**：首页大圆点一下，先开①、通了自动开②；再点一下全断。
+- **接管方式**：系统代理（默认）/ 虚拟网卡 TUN 增强（需管理员）/ 仅代理端口；
+  安卓为全机接管（VPN 授权）或仅本地端口。
+- **智能分流**：国内直连、国外走隧道（内置后缀表，离线可用）；也可切全局代理 / 全局直连。
+- **账户管理**：本机保存多个 WARP 账户，注册 / 导入 / 导出 / 切换 / 改名 / 删除；
+  导入兼容 usque / masque 常见工具的账户 JSON。
+- **自检与修复**：连上后自动测国内 + 国外连通性，不通时一键修复
+  （切系统代理与分流、DNS 降级、换端点）。
+- **旧版节点列表**（`/hunter`）：筛选节点、看连通探活结果、下载单个 .ovpn
+  配置（修复版 / 原版）、一键打包前 6 个能连通的、心跳自动退出、
+  freesub / SOLProxy 免费家宽资源区。
+- **诊断**：内存日志、一键抓取脱敏 BUG 报告（可复制 / 保存 / 安卓分享）。
+
+## 首次使用
+
+1. 打开程序（Windows 双击 `家链.exe`；安卓打开 App），面板会自己弹出来。
+2. 第一次会提示准备 WARP 账户：点「注册新账户」即可，免费、不用邮箱不用绑卡，
+   大约十几秒；已经有密钥的可以选「导入已有密钥」。
+3. 回首页点大圆：一键先连 WARP、再自动连住宅出口。住宅页可以先选国家，
+   也可以点某个节点指定优先拨它。
+4. 连上后看首页出口 IP 和自检结果；国内站打不开或国外不通，点「一键修复」。
+5. 不想用了点大圆断开，或左下角「退出程序」——退出会恢复系统代理 / TUN / VPN 到原样。
+
+小提示：家宽节点是志愿者家里的宽带，慢、断、拨不上都常见，
+换个国家或刷新节点再试；住宅出口的实际速度受志愿者上行限制，通常在 10–20 Mbps 量级。
+
+## 隐私与诚实边界
+
+- 软件**不收集、不上传**你的任何信息，也没有自己的服务器；账户密钥只存在本机
+  （数据目录权限收紧，面板只显示密钥尾号，BUG 报告会脱敏）。
+- **零日志默认开**：不写日志文件、不留历史，退出时清理；
+  日志页可临时切到诊断模式排查问题，排查完请切回。
+- 但要说实话：你的流量会经过 **Cloudflare** 和**家宽节点运营方**的设备，
+  他们能看到连接记录（去了哪些站点、什么时候、多少流量）。
+  这不是绝对匿名工具，重要账号请自己掂量，不要在不可信出口上登录。
+- 家宽节点没有断线保护的绝对保证；软件的原则是链路真通才接管、
+  接管失败自动回退、断开秒响应，尽量不断网，但志愿者节点本身随时可能掉线。
+
+## 构建
+
+### Windows
+
+需要 Go。正式包内嵌官方 Mihomo 内核（v1.19.34 compatible 构建，兼容无 AVX2 的老 CPU），
+先把官方 zip 放到 `internal/kernel/assets/`，再构建：
+
+```powershell
+$env:CGO_ENABLED = "0"
+go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
+```
+
+没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
+
+### Android
+
+需要 JDK 17、Android SDK（build-tools + platform 34）、Go。手工管线，无 Gradle：
+
+```bash
+export KEYSTORE_FILE=/path/outside/repo/homelink.keystore
+export KEYSTORE_PASS=...   # 只走环境变量，不落盘
+export KEY_PASS=...
+export KEY_ALIAS=homelink  # 可省略，缺省 homelink
+bash android-app/build.sh
+# 产物：android-app/build/HomeLink-Android-<版本>.apk（仅 arm64-v8a，minSdk 26）
+```
+
+Go 子进程以 `-modfile=android.mod` 交叉编译为 `libhomelink.so`
+（伪装成 .so 的独立可执行文件，由 Java 壳拉起，本机 127.0.0.1:8766 提供面板）。
+
+### CI
+
+推送 `v*` 标签或手动触发 `.github/workflows/build.yml`：
+Windows job 拉官方 Mihomo compatible zip 内嵌后出 `家链.exe` 并打
+`HomeLink-Windows-<版本>.zip`；安卓 job 用 JDK 17 跑 `android-app/build.sh` 出 APK
+（配置了 `ANDROID_KEYSTORE_BASE64` 等 Secret 用正式钥匙，否则生成 debug 钥匙）。
+
+### 环境变量
+
+统一 `HL_` 前缀：`HL_LISTEN`（面板监听地址，默认 127.0.0.1:8767，安卓壳传 8766）、
+`HL_NO_BROWSER=1`（直接进服务模式）、`HL_DATA_DIR`（数据目录父级）、
+`HL_DNS`（安卓壳传入的系统 DNS）、`HL_PROXY`（拉节点列表时用的代理）、
+`HL_OFFLINE_CSV`（离线节点 CSV）、`HL_CACHE_DIR`、`HL_KERNEL_PATH`，以及 `TZ`。
+
+## 说明
+
+- 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
+  版本从 v1 起（安卓 versionCode 1 / versionName 1.0.0）。
+- 非商业学习用途，许可见 [LICENSE](LICENSE)。
+- 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
+  其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，
+  本项目不修改其代码。
+- 节点数据来源：[vpngate.net](https://www.vpngate.net/) 公开列表；
+  免费资源区引用 freesub、SOLProxy 等第三方公开列表，仅供展示与复制，
+  使用前请自行评估风险（开放代理尤其不要登录账号）。
