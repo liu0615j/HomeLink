@@ -282,6 +282,8 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 		e.WriteString("    data-ciphers: [AES-128-CBC]\n")
 		e.WriteString("    auth: SHA1\n")
 		e.WriteString("    udp: true\n")
+		e.WriteString("    username: vpn\n")
+		e.WriteString("    password: vpn\n")
 		e.WriteString("    handshake-timeout: 15\n")
 		fmt.Fprintf(&e, "    dialer-proxy: %s\n", yamlQuote(GroupFront))
 		writeBlockScalar(&e, "ca", ca)
