@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>家链 HomeLink __VERSION__</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{
+  --bg:#0c1f1a; --bg2:#10291f; --card:#16352a; --card2:#1b4234;
+  --line:#26503f; --text:#e8f5ee; --muted:#9fc4b1; --faint:#6f9784;
+  --green:#2fbf71; --green2:#25a25e; --amber:#f2b544; --red:#e5534b;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:linear-gradient(160deg,var(--bg),var(--bg2) 60%,#0a1a15);color:var(--text);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;font-size:15px;line-height:1.55;min-height:100vh}
+a{color:#7fe0ab}
+button{font:inherit;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--text);background:#0d241c;border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
+input:focus,textarea:focus{outline:2px solid var(--green2);outline-offset:0}
+textarea{resize:vertical;min-height:64px}
+label.chk{display:flex;gap:8px;align-items:center;cursor:pointer}
+label.chk input{width:auto}
+.layout{display:flex;min-height:100vh}
+/* ---- side nav ---- */
+.sidenav{width:216px;flex:0 0 216px;padding:22px 14px;display:flex;flex-direction:column;gap:6px;
+  border-right:1px solid var(--line);background:rgba(8,24,18,.55);position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+.brand img{width:40px;height:40px;border-radius:10px}
+.brand .nm{font-size:19px;font-weight:700;letter-spacing:.5px}
+.brand .ver{display:inline-block;margin-left:6px;font-size:11px;color:#0c1f1a;background:var(--green);
+  border-radius:999px;padding:1px 8px;vertical-align:2px;font-weight:700}
+.brand .sub{font-size:12px;color:var(--muted)}
+.navbtn{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;color:var(--muted);
+  padding:11px 12px;border-radius:12px;font-size:15px}
+.navbtn svg{width:19px;height:19px;flex:0 0 19px}
+.navbtn:hover{background:var(--card);color:var(--text)}
+.navbtn.on{background:var(--card2);color:#fff;font-weight:700}
+.navspacer{flex:1}
+.exitbtn{width:100%;background:none;border:1px solid #6e2b28;color:#ff9d97;border-radius:12px;padding:11px}
+.exitbtn:hover{background:#3a1a18}
+.mobilebar{display:none}
+/* ---- main ---- */
+.main{flex:1;min-width:0;padding:26px 30px 40px;max-width:920px;margin:0 auto;width:100%}
+.page{display:none}
+.page.on{display:block;animation:fade .18s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+h1{font-size:24px;margin:0 0 4px}
+.subtitle{color:var(--muted);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin:0 0 16px}
+.card h2{font-size:17px;margin:0 0 8px}
+.card p{margin:6px 0;color:var(--muted)}
+.card.danger{border-color:#6e2b28}
+.note{color:var(--muted);font-size:13.5px}
+.warn{color:var(--amber)}
+.err{color:#ff9d97;white-space:pre-wrap;word-break:break-word}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.btn{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:9px 16px}
+.btn:hover{border-color:var(--green2)}
+.btn.primary{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
+.btn.primary:hover{background:var(--green)}
+.btn.red{background:none;border-color:#6e2b28;color:#ff9d97}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.small{padding:5px 12px;font-size:13.5px;border-radius:9px}
+/* switch */
+.swrow{display:flex;align-items:center;gap:14px;padding:8px 0}
+.sw{position:relative;width:58px;height:32px;flex:0 0 58px;border-radius:999px;border:1px solid var(--line);
+  background:#0d241c;padding:0;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;
+  background:#8fb8a2;transition:left .2s,background .2s}
+.sw.on{background:var(--green2);border-color:var(--green2)}
+.sw.on::after{left:29px;background:#fff}
+.swtitle{font-size:16px;font-weight:700}
+.swdesc{color:var(--muted);font-size:13.5px}
+/* big circle */
+.hero{text-align:center;padding:8px 0 2px}
+.hero .cur{font-size:20px;font-weight:700}
+.hero .curSub{color:var(--muted);min-height:24px;margin-top:2px}
+.bigcircle{width:196px;height:196px;border-radius:50%;margin:20px auto 8px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:4px;background:radial-gradient(circle at 35% 30%,#1e4a38,#122e23);
+  border:4px solid var(--line);color:var(--text);transition:border-color .25s,background .25s}
+.bigcircle .st{font-size:27px;font-weight:800}
+.bigcircle .hint{font-size:13px;color:var(--muted);padding:0 22px}
+.bigcircle.connected{background:radial-gradient(circle at 35% 30%,#35c97c,#1d7a49);border-color:var(--green);color:#fff}
+.bigcircle.connected .hint{color:#d8f5e4}
+.bigcircle.busy{border-color:var(--amber);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(242,181,68,.0)}50%{box-shadow:0 0 0 12px rgba(242,181,68,.18)}}
+/* progress */
+.progress{height:10px;border-radius:999px;background:#0d241c;overflow:hidden;margin:10px 0 4px}
+.progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--green2),var(--green));border-radius:999px;transition:width .4s}
+.progress.amber>i{background:linear-gradient(90deg,#c98f2b,var(--amber))}
+.proglabel{font-size:13px;color:var(--muted)}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.stat{background:#0d241c;border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.stat .k{font-size:12.5px;color:var(--muted)}
+.stat .v{font-size:17px;font-weight:700;word-break:break-all}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#7d8f86;vertical-align:-1px;margin-right:6px}
+.dot.ok{background:var(--green)} .dot.bad{background:var(--red)} .dot.busy{background:var(--amber)}
+/* chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{background:#0d241c;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:7px 14px}
+.chip.on{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:700}
+.chip.locked{opacity:.45}
+/* option rows (radio-like) */
+.optrow{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;background:#0d241c;
+  border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin:8px 0;color:var(--text)}
+.optrow .radio{width:20px;height:20px;flex:0 0 20px;border-radius:50%;border:2px solid var(--faint);margin-top:2px;position:relative}
+.optrow.on{border-color:var(--green)}
+.optrow.on .radio{border-color:var(--green)}
+.optrow.on .radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--green)}
+.optrow .t{font-weight:700}
+.optrow .d{color:var(--muted);font-size:13.5px}
+/* lists */
+.listrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);
+  border-radius:12px;margin:8px 0;background:#0d241c}
+.listrow.rec{border-color:var(--amber)}
+.listrow.cur{border-color:var(--green)}
+.listrow.clickable{cursor:pointer}
+.listrow.clickable:hover{border-color:var(--green2)}
+.listrow.locked{opacity:.5;cursor:default}
+.tag{font-size:11.5px;border-radius:999px;padding:1px 8px;background:var(--card2);color:var(--muted);white-space:nowrap}
+.tag.rec{background:#4a3a14;color:var(--amber)}
+.tag.cur{background:#14402a;color:#7fe0ab}
+.resultlist{margin:8px 0;padding-left:20px;color:var(--muted)}
+.resultlist li{margin:3px 0;word-break:break-all}
+details.fold{border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0;background:#122e23}
+details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0}
+.field{margin:12px 0}
+.field label{display:block;font-size:13.5px;color:var(--muted);margin-bottom:5px}
+.acct{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0;background:#0d241c}
+.acct.cur{border-color:var(--green)}
+.acct .meta{color:var(--muted);font-size:13.5px;margin:4px 0 10px}
+.logbox{background:#081711;border:1px solid var(--line);border-radius:14px;padding:14px;
+  font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12.5px;white-space:pre-wrap;word-break:break-all;
+  height:min(52vh,520px);overflow:auto}
+.footer{margin-top:26px;color:var(--faint);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+.footer p{margin:6px 0}
+/* toast + modal */
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(16px);background:#0a2018;
+  border:1px solid var(--green2);color:var(--text);border-radius:12px;padding:11px 18px;max-width:min(92vw,560px);
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+#toast.show{opacity:1;transform:translateX(-50%)}
+.modalwrap{display:none;position:fixed;inset:0;background:rgba(3,12,8,.72);z-index:50;align-items:center;justify-content:center;padding:18px}
+.modalwrap.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:20px;max-width:480px;width:100%;padding:26px}
+.modal h2{margin:0 0 10px;font-size:21px}
+.modal .opt{display:block;width:100%;text-align:left;margin:10px 0;background:#0d241c;border:1px solid var(--line);
+  color:var(--text);border-radius:14px;padding:14px 16px}
+.modal .opt:hover{border-color:var(--green)}
+.modal .opt b{display:block;font-size:16px}
+.modal .opt span{color:var(--muted);font-size:13.5px}
+.guideSteps{margin:10px 0;padding-left:22px;color:var(--muted)}
+.guideSteps li{margin:4px 0}
+.guideSteps li.done{color:#7fe0ab}
+.guideSteps li.now{color:#fff;font-weight:700}
+@media (max-width:720px){
+  .layout{flex-direction:column}
+  .sidenav{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;flex:none;flex-direction:row;
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);
+    background:rgba(8,24,18,.97);z-index:40;gap:2px}
+  .brand,.navspacer{display:none}
+  .navbtn{flex:1;flex-direction:column;gap:2px;padding:7px 2px;font-size:11.5px;text-align:center;align-items:center}
+  .navbtn svg{width:21px;height:21px}
+  .exitbtn{flex:1;border:0;padding:7px 2px;font-size:11.5px}
+  .mobilebar{display:flex;align-items:center;gap:9px;padding:14px 18px 0}
+  .mobilebar img{width:32px;height:32px;border-radius:8px}
+  .mobilebar .nm{font-weight:700;font-size:17px}
+  .main{padding:16px 16px 110px}
+  .bigcircle{width:176px;height:176px}
+  .btn{padding:11px 16px}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="sidenav" id="sidenav">
+    <div class="brand">
+      <img src="/guardian-icon.png" alt="">
+      <div><div class="nm">家链<span class="ver">__VERSION__</span></div><div class="sub">HomeLink</div></div>
+    </div>
+    <button class="navbtn on" data-page="home"></button>
+    <button class="navbtn" data-page="warp"></button>
+    <button class="navbtn" data-page="resi"></button>
+    <button class="navbtn" data-page="acct"></button>
+    <button class="navbtn" data-page="settings"></button>
+    <button class="navbtn" data-page="log"></button>
+    <div class="navspacer"></div>
+    <button class="exitbtn" id="exitBtn">退出程序</button>
+  </nav>
+
+  <div class="mobilebar"><img src="/guardian-icon.png" alt=""><span class="nm">家链 HomeLink</span><span class="tag">__VERSION__</span></div>
+
+  <main class="main">
+  <!-- ================= 首页 ================= -->
+  <section class="page on" id="page-home">
+    <div class="card">
+      <div class="hero">
+        <div class="cur" id="homeCur">未连接</div>
+        <div class="curSub" id="homeCurSub">点下面的大圆，一次把两条连接都开好</div>
+        <button class="bigcircle" id="bigBtn" type="button">
+          <span class="st" id="bigState">未连接</span>
+          <span class="hint" id="bigHint">点击一键连接</span>
+        </button>
+      </div>
+      <div id="homeProgWrap" style="display:none">
+        <div class="progress"><i id="homeProgBar" style="width:0%"></i></div>
+        <div class="proglabel" id="homeProgLabel"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">上行速率</div><div class="v" id="statUp">0 B/s</div></div>
+        <div class="stat"><div class="k">下行速率</div><div class="v" id="statDown">0 B/s</div></div>
+        <div class="stat"><div class="k">本次运行时间</div><div class="v" id="statUptime">—</div></div>
+      </div>
+      <p class="note" id="takeoverLine"></p>
+    </div>
+
+    <div class="card" id="guideCard" style="display:none">
+      <h2 id="guideTitle">首次使用引导</h2>
+      <div class="progress"><i id="guideBar" style="width:0%"></i></div>
+      <p id="guideNow"></p>
+      <ol class="guideSteps" id="guideSteps"></ol>
+      <p class="note">按顺序来就行，每一步做完这里会自动往下走。</p>
+      <button class="btn" id="guideBugBtn" style="display:none">抓一份 BUG 报告</button>
+    </div>
+
+    <div class="card" id="androidCard" style="display:none">
+      <h2>手机版说明</h2>
+      <p>开启连接时系统会弹出 VPN 授权框，点允许后全机流量才会走隧道；如果拒绝，就只开本地代理端口，别的 App 填上端口也能用。断开连接会自动拆掉 VPN，不用去系统设置里关。</p>
+    </div>
+
+    <div class="card">
+      <h2>流量怎么接管</h2>
+      <div id="modeOpts"></div>
+      <p class="note" id="modeStatusLine"></p>
+      <div class="row" style="margin-top:10px">
+        <span class="note">本地代理端口</span>
+        <b id="proxyAddr">127.0.0.1:17890</b>
+        <button class="btn small" id="copyProxyBtn">复制</button>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="elevateBtn" style="display:none">以管理员重启</button>
+        <button class="btn" id="recoverBtn">一键恢复网络</button>
+        <button class="btn" id="refreshStatusBtn">刷新状态</button>
+      </div>
+      <p class="note" id="selfCheckLine"></p>
+      <div class="row">
+        <button class="btn" id="selfCheckBtn">重新自检</button>
+        <button class="btn primary" id="fixBtn" style="display:none">一键修复</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= WARP ================= -->
+  <section class="page" id="page-warp">
+    <h1>WARP 连接</h1>
+    <p class="subtitle">连接① · Cloudflare 前置隧道</p>
+    <div class="card">
+      <h2>纯 WARP 出口</h2>
+      <p>这一条只走 Cloudflare 的 MASQUE 隧道：端点会并行测速、自动挑延迟最低的，连通后按首页选的方式接管流量，出口是 Cloudflare 的地址。单独开它也能用。</p>
+      <div class="swrow">
+        <button class="sw" id="warpSwitch" aria-label="WARP 开关"></button>
+        <div><div class="swtitle">WARP 连接</div><div class="swdesc" id="warpSwitchDesc">已关闭</div></div>
+      </div>
+      <div class="field">
+        <label>端点 IP 偏好</label>
+        <div class="chips" id="ipPrefChips"></div>
+        <p class="note">「自动」会把 IPv4、IPv6 端点一起测，记住最快的那个，下次优先用它。</p>
+      </div>
+      <div id="warpProgWrap" style="display:none">
+        <div class="progress"><i id="warpProgBar" style="width:0%"></i></div>
+        <div class="proglabel" id="warpProgLabel"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">出口 IP（实测）</div><div class="v" id="warpExit">未测</div></div>
+        <div class="stat"><div class="k">当前端点</div><div class="v" id="warpFront">—</div></div>
+        <div class="stat"><div class="k">延迟</div><div class="v" id="warpDelay">—</div></div>
+      </div>
+      <p class="note" id="masqueRegLine"></p>
+      <p class="note" id="endpointInfoLine"></p>
+      <p class="note warn" id="portNoteLine"></p>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="epRefreshBtn">刷新端点并测速</button>
+      </div>
+      <div id="epProgWrap" style="display:none">
+        <div class="progress amber"><i id="epProgBar" style="width:0%"></i></div>
+        <div class="proglabel" id="epProgLabel"></div>
+      </div>
+      <p class="note" id="epRefreshNote"></p>
+      <div id="endpointRankWrap" style="display:none">
+        <h2 style="margin-top:16px">端点测速结果</h2>
+        <p class="note">按延迟从低到高排，星标是推荐的；点「用这个」可以手动指定。</p>
+        <div id="endpointRankList"></div>
+      </div>
+      <ul class="resultlist" id="warpResults"></ul>
+      <p class="err" id="warpError"></p>
+      <button class="btn" id="warpBugBtn" style="display:none">抓一份 BUG 报告</button>
+    </div>
+  </section>
+
+  <!-- ================= 住宅 ================= -->
+  <section class="page" id="page-resi">
+    <h1>住宅连接</h1>
+    <p class="subtitle">连接② · 家宽出口</p>
+    <div class="card">
+      <h2>家宽链式出口</h2>
+      <p>这一条把流量再送进一台志愿者家里的宽带节点，出口看起来就是普通家庭宽带。节点会自动拉取，断线会自动接上备用节点。一般等连接①通了再开它；如果你在设置里填了订阅、或者本机已经开着别的代理，也可以直接开。</p>
+      <div class="swrow">
+        <button class="sw" id="homeSwitch" aria-label="住宅连接开关"></button>
+        <div><div class="swtitle">住宅连接</div><div class="swdesc" id="homeSwitchDesc">已关闭</div></div>
+      </div>
+      <div id="home2ProgWrap" style="display:none">
+        <div class="progress"><i id="home2ProgBar" style="width:0%"></i></div>
+        <div class="proglabel" id="home2ProgLabel"></div>
+      </div>
+      <div class="field">
+        <label>选个国家</label>
+        <div class="chips" id="countryChips"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">出口 IP（实测）</div><div class="v" id="homeExit">未测</div></div>
+        <div class="stat"><div class="k">当前家宽节点</div><div class="v" id="homeNode">—</div></div>
+        <div class="stat"><div class="k">预热备用</div><div class="v" id="homeBackups">—</div></div>
+        <div class="stat"><div class="k">今日自动接上</div><div class="v" id="homeFailovers">0 次</div></div>
+      </div>
+
+      <h2 style="margin-top:18px" id="preloadTitle">家宽节点</h2>
+      <p class="note warn" id="homeFallbackLine"></p>
+      <div class="row">
+        <button class="btn" id="homeRefreshBtn">刷新家宽节点</button>
+        <span class="note" id="homeRefreshNote"></span>
+      </div>
+      <p class="note" id="preloadState"></p>
+      <div id="homeNodeList"></div>
+
+      <p class="note" id="resiModeLine"></p>
+      <button class="btn primary" id="suggestBtn" style="display:none"></button>
+      <ul class="resultlist" id="homeRank"></ul>
+      <p class="err" id="homeError"></p>
+      <button class="btn" id="homeBugBtn" style="display:none">抓一份 BUG 报告</button>
+    </div>
+  </section>
+
+  <!-- ================= 账户 ================= -->
+  <section class="page" id="page-acct">
+    <h1>账户</h1>
+    <p class="subtitle">WARP 账户保存在本机</p>
+    <div class="card">
+      <h2>我的 WARP 账户</h2>
+      <p>可以存多个账户，随时切换；也可以把别的工具（比如 usque 类工具）导出的密钥 JSON 导入进来。密钥只存在这台设备上。</p>
+      <p class="note" id="acctHint"></p>
+      <p class="err" style="font-weight:700">导出的密钥文件等于账户密码，谁拿到谁就能用，千万别发给别人。</p>
+      <div id="acctList"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="acctRefreshBtn">刷新账户列表</button>
+        <button class="btn primary" id="acctRegisterBtn">新增注册一个账户</button>
+        <button class="btn" id="acctExportAllBtn">导出全部账户</button>
+      </div>
+      <details class="fold" id="importFold">
+        <summary>导入已有密钥</summary>
+        <p class="note">支持本软件导出的格式，也认 usque / masque 常见工具的账户 JSON。把内容粘贴进来，或者直接选文件。</p>
+        <div class="field"><label>密钥 JSON</label><textarea id="importText" rows="6" placeholder="把账户 JSON 粘贴到这里"></textarea></div>
+        <div class="field"><label>从文件读取</label><input type="file" id="importFile" accept=".json,.txt"></div>
+        <div class="field"><label>给它起个名字（可选）</label><input id="importName" type="text" placeholder="留空就用文件里的名字"></div>
+        <label class="chk"><input type="checkbox" id="importMakeCurrent" checked> 导入后设为当前账户</label>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="importBtn">导入账户</button></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ================= 设置 ================= -->
+  <section class="page" id="page-settings">
+    <h1>设置</h1>
+    <p class="subtitle">分流、端点、链式加速与隐私</p>
+
+    <div class="card">
+      <h2>分流模式</h2>
+      <div id="routeOpts"></div>
+      <p class="note" id="routeNowLine"></p>
+    </div>
+
+    <details class="fold" open style="background:var(--card)">
+      <summary>端点设置</summary>
+      <p class="note">订阅已经内置好了，一般不用动。优选端点优先，投稿中继是第三方维护的、只能当备用，用之前想清楚。IPv6 端点需要你的网络本身支持 IPv6。ZeroTrust 只适合团队账号，个人账户别选。</p>
+      <p class="note" id="endpointInfoLine2"></p>
+      <div class="field"><label>账户类型</label><div class="chips" id="acctTypeChips"></div></div>
+      <label class="chk"><input type="checkbox" id="useV6Chk" checked> 启用 IPv6 端点</label>
+      <details class="fold">
+        <summary>高级：自定义端点</summary>
+        <div class="field"><label>自定义端点订阅链接（每行一个 txt 链接）</label>
+          <textarea id="endpointSubsText" rows="3" placeholder="https://example.com/endpoints.txt"></textarea></div>
+        <div class="field"><label>手动端点（每行一个 IP:端口，会优先拨）</label>
+          <textarea id="manualEndpointText" rows="3" placeholder="1.2.3.4:443"></textarea></div>
+      </details>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="saveEndpointBtn">保存端点设置</button></div>
+    </details>
+
+    <details class="fold" open style="background:var(--card)">
+      <summary>链式加速</summary>
+      <p class="note">填了订阅链接、或者本机已经开着别的代理软件时，住宅连接可以不等连接①、直接借它们当跳板拨家宽节点。</p>
+      <div class="field"><label>订阅链接（Clash 格式，可选）</label>
+        <input id="subUrl" type="password" placeholder="https://…/subscribe" autocomplete="off"></div>
+      <div class="field"><label>本地代理端口（可选）</label>
+        <input id="localPort" type="number" min="0" max="65535" placeholder="留空自动探测常见端口，如 7890 / 10808"></div>
+      <label class="chk"><input type="checkbox" id="pinnedChk"> 钉死模式（出口 IP 不自动换，断了也不换，适合需要固定 IP 的场合）</label>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="saveChainBtn">保存链式加速</button>
+        <button class="btn" id="toggleSubBtn">显示订阅</button>
+      </div>
+    </details>
+
+    <div class="card">
+      <h2>隐私</h2>
+      <p id="privacyText">这个软件不收集、不上传你的任何信息，也没有自己的服务器；账户密钥只存在本机。零日志默认开着：不写日志文件、不留历史，退出时清理。也要说实话：你的流量会经过 Cloudflare 和家宽节点运营方的设备，他们能看到连接记录，所以它不是绝对匿名，重要账号请自己掂量。</p>
+      <div class="swrow">
+        <button class="sw on" id="zeroLogSwitch" aria-label="零日志开关"></button>
+        <div><div class="swtitle">零日志</div><div class="swdesc" id="zeroLogDesc">已开启</div></div>
+      </div>
+      <p class="note" id="privacyStateLine"></p>
+    </div>
+
+    <div class="card danger">
+      <h2>危险区</h2>
+      <p>重置和卸载都会删掉本机保存的数据，点之前会再弹两次确认。账户密钥如果没有提前导出备份，删了就找不回来。</p>
+      <div class="row">
+        <button class="btn red" id="resetBtn">重置为首次打开</button>
+        <button class="btn red" id="uninstallBtn">卸载家链</button>
+      </div>
+      <p class="note">重置会保留端点缓存这类不敏感数据，省得从零测速；卸载会把数据清干净，程序文件本身还要你手动删掉。</p>
+    </div>
+  </section>
+
+  <!-- ================= 日志 ================= -->
+  <section class="page" id="page-log">
+    <h1>日志</h1>
+    <p class="subtitle">出问题时先看这里</p>
+    <div class="card">
+      <h2>运行日志</h2>
+      <p class="note" id="logPrivacyLine"></p>
+      <div class="swrow">
+        <button class="sw on" id="zeroLogSwitch2" aria-label="零日志开关"></button>
+        <div><div class="swtitle">零日志</div><div class="swdesc" id="zeroLogDesc2">已开启</div></div>
+      </div>
+      <div class="row" style="margin:12px 0">
+        <button class="btn" id="logRefreshBtn">刷新日志</button>
+        <button class="btn primary" id="bugSaveBtn">一键抓取 BUG 报告</button>
+        <button class="btn" id="bugCopyBtn">复制 BUG 报告</button>
+      </div>
+      <div class="logbox" id="logBox">（暂无日志）</div>
+    </div>
+  </section>
+
+  <div class="footer">
+    <p><a href="/hunter">打开旧版节点列表</a>（手动挑节点、下载 OpenVPN 配置）</p>
+    <p>安全提醒：家宽节点来自志愿者，出口运营方能看到连接记录；不要在不可信的出口上登录重要账号。密钥只存本机，导出文件请妥善保管。</p>
+  </div>
+  </main>
+</div>
+
+<div class="modalwrap" id="welcomeWrap">
+  <div class="modal">
+    <h2>先准备一个 WARP 账户</h2>
+    <p class="note">连接①需要一个 WARP 账户才能拨号。注册是免费的，不用邮箱、不用绑卡，注册好会自动保存在本机。已经有密钥的话也可以直接导入。</p>
+    <button class="opt" id="welcomeRegister"><b>注册新账户（推荐）</b><span>点一下就行，大约十几秒</span></button>
+    <button class="opt" id="welcomeImport"><b>导入已有密钥</b><span>把之前导出的 JSON 粘贴进来</span></button>
+    <button class="opt" id="welcomeLater"><b>稍后再说</b><span>先逛逛面板，拨开关时还会再提醒</span></button>
+    <p class="err" id="welcomeError"></p>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+"use strict";
+/* ============ 工具 ============ */
+const $=id=>document.getElementById(id);
+const isAndroid=/HomeLink-Android/.test(navigator.userAgent);
+const bridge=(window.AndroidBridge&&typeof window.AndroidBridge==="object")?window.AndroidBridge:null;
+let toastTimer=null;
+function toast(msg,ms){
+  const t=$("toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),ms||3000);
+}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function postJSON(url,body,timeoutMs){
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),timeoutMs||15000);
+  try{
+    const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:body==null?undefined:JSON.stringify(body),signal:ctl.signal});
+    let data=null;try{data=await r.json();}catch(e){}
+    return data||{ok:r.ok};
+  }finally{clearTimeout(to);}
+}
+async function getJSON(url,timeoutMs){
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),timeoutMs||8000);
+  try{const r=await fetch(url,{signal:ctl.signal});return await r.json();}
+  finally{clearTimeout(to);}
+}
+async function copyText(text,okMsg){
+  if(isAndroid&&bridge&&bridge.copyText){try{bridge.copyText(text);toast(okMsg||"已复制");return;}catch(e){}}
+  try{await navigator.clipboard.writeText(text);toast(okMsg||"已复制");}
+  catch(e){toast(text,5000);}
+}
+function fmtRate(bps){
+  if(!isFinite(bps)||bps<0)bps=0;
+  if(bps<1024)return Math.round(bps)+" B/s";
+  if(bps<1024*1024)return (bps/1024).toFixed(1)+" KB/s";
+  return (bps/1024/1024).toFixed(2)+" MB/s";
+}
+function fmtDur(sec){
+  sec=Math.max(0,Math.floor(sec));
+  const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;
+  if(h>0)return h+" 小时 "+m+" 分";
+  if(m>0)return m+" 分 "+s+" 秒";
+  return s+" 秒";
+}
+const FLAGS={JP:"🇯🇵",US:"🇺🇸",KR:"🇰🇷",GB:"🇬🇧",DE:"🇩🇪",TW:"🇹🇼",SG:"🇸🇬",AU:"🇦🇺",CA:"🇨🇦",FR:"🇫🇷",NL:"🇳🇱",HK:"🇭🇰"};
+const CC_NAMES={JP:"日本",US:"美国",KR:"韩国",GB:"英国",DE:"德国",TW:"台湾",SG:"新加坡",AU:"澳大利亚",CA:"加拿大",FR:"法国",NL:"荷兰",HK:"香港"};
+
+/* ============ 导航 ============ */
+const ICONS={
+ home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg>',
+ warp:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
+ resi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V9l8-6 8 6v11"/><path d="M9 20v-6h6v6"/></svg>',
+ acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>',
+ settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',
+ log:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>'};
+const NAV_LABELS={home:"首页",warp:"WARP 连接",resi:"住宅连接",acct:"账户",settings:"设置",log:"日志"};
+document.querySelectorAll(".navbtn").forEach(b=>{
+  const p=b.dataset.page;b.innerHTML=ICONS[p]+"<span>"+NAV_LABELS[p]+"</span>";
+  b.onclick=()=>showPage(p);
+});
+function showPage(p){
+  document.querySelectorAll(".page").forEach(s=>s.classList.toggle("on",s.id==="page-"+p));
+  document.querySelectorAll(".navbtn").forEach(b=>b.classList.toggle("on",b.dataset.page===p));
+  window.scrollTo(0,0);
+}
+
+/* ============ 本地状态与防抖守卫 ============ */
+let S=null;                       // 最近一次 status
+let wantOneClick=false;           // 大圆一键：①通后自动开②
+let selectedCC="JP", userPickedCC=false, pickedNodeIP="";
+let settingsFilled=false;
+let welcomeDismissed=false;
+let epWasRefreshing=false, homeWasRefreshing=false;
+let trafficPrev=null, trafficPrevAt=0, connectedSince=0;
+/* 断开守卫：本地先灭，15s 内轮询不许拨回；后端确认关了提前解除 */
+const guardOff={warp:0,home:0};
+/* 重连守卫：本地先亮，15s 内旧轮询保持连接中显示 */
+const guardOn={warp:0,home:0};
+const GUARD_MS=15000;
+function effOn(kind){
+  if(!S)return false;
+  const on=kind==="warp"?!!S.warpOn:!!S.homeOn;
+  const starting=kind==="warp"?!!S.warpStarting:!!S.homeStarting;
+  if(guardOff[kind]&&Date.now()-guardOff[kind]<GUARD_MS){
+    if(!on&&!starting)guardOff[kind]=0; else return false;
+  }
+  if(guardOn[kind]&&Date.now()-guardOn[kind]<GUARD_MS){
+    if(on||starting)guardOn[kind]=0; else return true; /* 本地先显示连接中 */
+  }
+  return on;
+}
+function effStarting(kind){
+  if(!S)return false;
+  if(guardOff[kind]&&Date.now()-guardOff[kind]<GUARD_MS)return false;
+  const starting=kind==="warp"?!!S.warpStarting:!!S.homeStarting;
+  if(starting)return true;
+  if(guardOn[kind]&&Date.now()-guardOn[kind]<GUARD_MS)return true;
+  return false;
+}
+function accountCount(){return (S&&Array.isArray(S.warpAccounts))?S.warpAccounts.length:-1;}
+function needAccount(){
+  if(accountCount()===0){welcomeDismissed=false;renderWelcome();toast("先准备一个 WARP 账户");return true;}
+  return false;
+}
+
+/* ============ 连接开关动作 ============ */
+async function startWarp(){
+  if(needAccount())return false;
+  guardOff.warp=0;guardOn.warp=Date.now();render();
+  try{const r=await postJSON("/api/guardian/warp/start",null);
+    if(r&&r.ok===false){toast(r.error||"开启失败");guardOn.warp=0;}
+    else return true;
+  }catch(e){toast("请求没发出去，稍后再试");guardOn.warp=0;}
+  render();return false;
+}
+async function stopWarp(silent){
+  guardOn.warp=0;guardOff.warp=Date.now();guardOff.home=Date.now();guardOn.home=0;wantOneClick=false;render();
+  try{await postJSON("/api/guardian/warp/stop",null,3000);if(!silent)toast("已断开");}
+  catch(e){if(!silent)toast("已按断开处理，后台还在收尾");}
+  poll();
+}
+async function startHome(cc){
+  guardOff.home=0;guardOn.home=Date.now();render();
+  const pinned=$("pinnedChk").checked?1:0;
+  let url="/api/guardian/home/start?cc="+encodeURIComponent(cc||selectedCC)+"&pinned="+pinned;
+  if(pickedNodeIP)url+="&node="+encodeURIComponent(pickedNodeIP);
+  try{const r=await postJSON(url,null);
+    if(r&&r.ok===false){toast(r.error||"开启失败");guardOn.home=0;render();}
+  }catch(e){toast("请求没发出去，稍后再试");guardOn.home=0;render();}
+}
+async function stopHome(){
+  guardOn.home=0;guardOff.home=Date.now();wantOneClick=false;render();
+  try{await postJSON("/api/guardian/home/stop",null,3000);toast("住宅连接已断开，连接①不受影响");}
+  catch(e){toast("已按断开处理，后台还在收尾");}
+  poll();
+}
+$("warpSwitch").onclick=()=>{
+  if(effOn("warp")||effStarting("warp"))stopWarp(); else startWarp();
+};
+$("homeSwitch").onclick=()=>{
+  if(effOn("home")||effStarting("home")){stopHome();return;}
+  if(S&&S.canHome===false&&!effOn("warp")){toast("先开启连接①，或者在设置里填订阅 / 开本地代理");return;}
+  startHome();
+};
+$("bigBtn").onclick=async()=>{
+  const busy=effOn("warp")||effStarting("warp")||effOn("home")||effStarting("home");
+  if(busy){stopWarp();return;}
+  if(needAccount())return;
+  guardOff.home=0;
+  wantOneClick=true;
+  const ok=await startWarp();
+  if(!ok)wantOneClick=false;
+};
+
+/* ============ 轮询 ============ */
+async function poll(){
+  try{
+    const data=await getJSON("/api/guardian/status",6000);
+    S=data;
+    /* 一键双连：①已通、②未开未连 → 延迟 400ms 自动开②；①报错取消 */
+    if(wantOneClick){
+      if(S.warpError&&!S.warpOn&&!S.warpStarting)wantOneClick=false;
+      else if(S.warpOn&&!S.homeOn&&!S.homeStarting&&!guardOff.home){
+        wantOneClick=false;setTimeout(()=>startHome(),400);
+      }
+    }
+    if(epWasRefreshing&&!S.epRefreshing&&S.epRefreshNote)toast(S.epRefreshNote);
+    epWasRefreshing=!!S.epRefreshing;
+    if(homeWasRefreshing&&!S.homeRefreshing&&S.homeRefreshNote)toast(S.homeRefreshNote);
+    homeWasRefreshing=!!S.homeRefreshing;
+    render();
+  }catch(e){/* 拉取失败静默，保留旧画面 */}
+}
+setInterval(poll,2000);
+
+/* ============ 渲染 ============ */
+function setSwitch(el,on){el.classList.toggle("on",!!on);}
+function setProgress(wrap,bar,label,pct,text,show){
+  wrap.style.display=show?"":"none";
+  if(show){bar.style.width=Math.max(0,Math.min(100,pct||0))+"%";label.textContent=text||"";}
+}
+function render(){
+  if(!S)return;
+  const warpOn=effOn("warp"),warpStarting=effStarting("warp");
+  const homeOn=effOn("home"),homeStarting=effStarting("home");
+  const anyOn=warpOn||homeOn, anyStarting=warpStarting||homeStarting;
+
+  /* ---- 首页 ---- */
+  let cur="未连接",curSub="点下面的大圆，一次把两条连接都开好";
+  if(homeOn){cur=S.currentHome||"住宅出口";curSub=S.exitIP?("出口 IP "+S.exitIP):"住宅出口已接通";}
+  else if(homeStarting){cur="正在连接住宅出口";curSub=S.homePhase||"拨号中…";}
+  else if(warpOn){cur=S.warpFront||"WARP 出口";curSub=((S.warpDelay?S.warpDelay+" ms · ":"")+(S.warpExitIP?("出口 IP "+S.warpExitIP):"WARP 已接通"));}
+  else if(warpStarting){cur="正在连接 WARP";curSub=S.warpPhase||"测速选端点中…";}
+  $("homeCur").textContent=cur;$("homeCurSub").textContent=curSub;
+  const big=$("bigBtn");
+  big.classList.toggle("connected",anyOn&&!anyStarting);
+  big.classList.toggle("busy",anyStarting);
+  $("bigState").textContent=anyStarting?"连接中":(anyOn?"已连接":"未连接");
+  $("bigHint").textContent=anyStarting?(((homeStarting?S.homePhase:S.warpPhase)||"连接中")+" · 点击断开")
+    :(anyOn?"点击断开":"点击一键连接");
+  const pct=homeStarting?(S.homePct||5):(warpStarting?(S.warpPct||5):0);
+  setProgress($("homeProgWrap"),$("homeProgBar"),$("homeProgLabel"),pct,
+    (homeStarting?S.homePhase:S.warpPhase)||"",anyStarting);
+
+  /* 流量差分 */
+  const now=Date.now();
+  if(trafficPrev&&now>trafficPrevAt){
+    const dt=(now-trafficPrevAt)/1000;
+    $("statUp").textContent=fmtRate(((S.trafficUp||0)-trafficPrev.up)/dt);
+    $("statDown").textContent=fmtRate(((S.trafficDown||0)-trafficPrev.down)/dt);
+  }
+  trafficPrev={up:S.trafficUp||0,down:S.trafficDown||0};trafficPrevAt=now;
+  if(anyOn&&!connectedSince)connectedSince=now;
+  if(!anyOn&&!anyStarting)connectedSince=0;
+  $("statUptime").textContent=connectedSince?fmtDur((now-connectedSince)/1000):"—";
+
+  /* 实际接管行 */
+  let take="";
+  if(anyOn||anyStarting){
+    if(isAndroid)take=S.vpnOn?"当前接管：全机接管（VPN）已开启":"当前接管：本地代理端口（VPN 未开启）";
+    else if(S.tunOn)take="当前接管：虚拟网卡 TUN（全机流量）";
+    else if(S.sysProxyOn)take="当前接管：系统代理";
+    else take="当前接管：仅代理端口";
+  }
+  $("takeoverLine").textContent=take;
+
+  renderGuide();renderModes();renderWarp(warpOn,warpStarting);renderHome(homeOn,homeStarting,warpOn);
+  renderAccounts();renderSettings();renderLog();renderWelcome();
+}
+function renderGuide(){
+  const g=S.firstGuide,card=$("guideCard");
+  if(!g||!g.show){card.style.display="none";return;}
+  card.style.display="";
+  $("guideTitle").textContent="首次使用引导（第 "+(g.step||1)+" 步 / 共 "+(g.total||5)+" 步）";
+  $("guideBar").style.width=((g.step||1)/(g.total||5)*100)+"%";
+  const steps=Array.isArray(g.steps)?g.steps:[];
+  $("guideNow").textContent=steps[(g.step||1)-1]||"";
+  $("guideSteps").innerHTML=steps.map((t,i)=>{
+    const cls=i<(g.step-1)?"done":(i===(g.step-1)?"now":"");
+    const mark=i<(g.step-1)?"✓ ":"";
+    return '<li class="'+cls+'">'+esc(mark+t)+"</li>";
+  }).join("");
+  const sc=S.selfCheck||{};
+  const showBug=!!(S.warpError||S.lastError||(sc.done&&!(sc.cnOK&&sc.foreignOK)));
+  $("guideBugBtn").style.display=showBug?"":"none";
+}
+/* 接管模式 */
+const MODES=[
+ {id:"sysproxy",t:"系统代理",d:"浏览器和走系统代理的软件经隧道出去，默认推荐",at:"全机接管（VPN）",ad:"开启时系统会弹 VPN 授权框，允许后全机流量走隧道"},
+ {id:"tun",t:"虚拟网卡 TUN 增强",d:"全机流量都走隧道，需要管理员身份",hideAndroid:true},
+ {id:"port",t:"仅代理端口",d:"不接管系统，只开本地端口，给别的软件自己填"}];
+function renderModes(){
+  const cur=S.takeoverMode||"sysproxy";
+  $("modeOpts").innerHTML=MODES.filter(m=>!(isAndroid&&m.hideAndroid)).map(m=>
+    '<button class="optrow'+(cur===m.id?" on":"")+'" data-mode="'+m.id+'"><span class="radio"></span><span>'+
+    '<span class="t">'+esc(isAndroid&&m.at?m.at:m.t)+'</span><br><span class="d">'+esc(isAndroid&&m.ad?m.ad:m.d)+"</span></span></button>"
+  ).join("");
+  document.querySelectorAll("#modeOpts .optrow").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+  $("modeStatusLine").textContent=(S.modeStatus||"")+(S.isAdmin?"（当前是管理员身份）":"");
+  $("proxyAddr").textContent=S.proxyAddr||"127.0.0.1:17890";
+  $("elevateBtn").style.display=(!isAndroid&&cur==="tun"&&!S.isAdmin)?"":"none";
+  const sc=S.selfCheck||{};
+  $("selfCheckLine").textContent=(sc.running||sc.done)
+    ?((sc.done?(sc.cnOK&&sc.foreignOK?"✓ ":"⚠ "):"⏳ ")+(sc.note||"")+(sc.at?("（"+sc.at+"）"):"")):"";
+  $("fixBtn").style.display=(sc.done&&!(sc.cnOK&&sc.foreignOK))?"":"none";
+}
+async function setMode(mode){
+  if((S.takeoverMode||"sysproxy")===mode)return;
+  if((effOn("warp")||effOn("home"))&&!confirm("切换接管方式会让连接短暂中断一下，继续吗？"))return;
+  try{const r=await postJSON("/api/guardian/mode",{mode});
+    toast(r.note||r.error||"已切换");poll();
+  }catch(e){toast("切换失败，稍后再试");}
+}
+$("copyProxyBtn").onclick=()=>copyText($("proxyAddr").textContent,"代理地址已复制");
+$("elevateBtn").onclick=async()=>{
+  if(!confirm("会先停掉连接、恢复网络，再以管理员身份重新打开，继续吗？"))return;
+  try{const r=await postJSON("/api/guardian/elevate",null);toast(r.note||r.error||"已请求提权");}
+  catch(e){toast("提权请求失败");}
+};
+$("recoverBtn").onclick=async()=>{
+  try{const r=await postJSON("/api/guardian/recover",null);toast(r.note||r.error||"已恢复");poll();}
+  catch(e){toast("恢复失败，稍后再试");}
+};
+$("refreshStatusBtn").onclick=async()=>{await poll();toast("状态已刷新");};
+$("selfCheckBtn").onclick=async()=>{
+  if(!effOn("warp")&&!effOn("home")){toast("先开启连接再自检");return;}
+  try{const r=await postJSON("/api/guardian/selfcheck",null);toast(r.note||r.error||"自检中…");poll();}
+  catch(e){toast("自检启动失败");}
+};
+$("fixBtn").onclick=async()=>{
+  try{const r=await postJSON("/api/guardian/fix-sysproxy",null);toast(r.note||r.error||"修复中…");
+    setTimeout(poll,1200);
+  }catch(e){toast("修复启动失败");}
+};
+$("guideBugBtn").onclick=()=>saveBugReport();
+
+/* ---- WARP 页 ---- */
+const IPPREFS=[{id:"auto",t:"自动（推荐）"},{id:"v4",t:"IPv4"},{id:"v6",t:"IPv6"}];
+function renderWarp(on,starting){
+  setSwitch($("warpSwitch"),on||starting);
+  $("warpSwitchDesc").textContent=starting?(S.warpPhase||"连接中…")
+    :on?"已连通，拨关会把两条连接一起断开"
+    :(S.warpError?"没连通，看下面的诊断，换个端点或刷新重试":"已关闭，拨开开始测速选端点");
+  const pref=S.ipPref||"auto";
+  $("ipPrefChips").innerHTML=IPPREFS.map(p=>
+    '<button class="chip'+(pref===p.id?" on":"")+'" data-pref="'+p.id+'">'+p.t+"</button>").join("");
+  document.querySelectorAll("#ipPrefChips .chip").forEach(c=>c.onclick=async()=>{
+    if(c.dataset.pref===pref)return;
+    try{const r=await postJSON("/api/guardian/ippref",{pref:c.dataset.pref});
+      toast(r.note||r.error||"已保存");poll();
+    }catch(e){toast("保存失败");}
+  });
+  setProgress($("warpProgWrap"),$("warpProgBar"),$("warpProgLabel"),
+    starting?(S.warpPct||5):100,starting?(S.warpPhase||"连接中…"):"已连通",starting||on);
+  $("warpExit").textContent=S.warpExitIP||"未测";
+  $("warpFront").textContent=S.warpFront||"—";
+  $("warpDelay").textContent=S.warpDelay?(S.warpDelay+" ms"):"—";
+  $("masqueRegLine").textContent=S.masqueReg?("注册状态："+S.masqueReg):"";
+  $("endpointInfoLine").textContent=S.endpointInfo||"";
+  $("endpointInfoLine2").textContent=S.endpointInfo||"";
+  $("portNoteLine").textContent=S.portNote||"";
+  const btn=$("epRefreshBtn");
+  btn.disabled=!!S.epRefreshing;
+  btn.textContent=S.epRefreshing?"正在刷新测速…":"刷新端点并测速";
+  setProgress($("epProgWrap"),$("epProgBar"),$("epProgLabel"),S.epRefreshPct||0,
+    S.epRefreshPhase||"",!!S.epRefreshing);
+  $("epRefreshNote").textContent=S.epRefreshing?"":(S.epRefreshNote||"");
+  const rank=Array.isArray(S.endpointRank)?S.endpointRank:[];
+  $("endpointRankWrap").style.display=rank.length?"":"none";
+  $("endpointRankList").innerHTML=rank.map(r=>
+    '<div class="listrow'+(r.current?" cur":r.recommended?" rec":"")+'"><div class="grow"><b>'+esc(r.name)+"</b>"+
+    (r.recommended?' <span class="tag rec">★ 推荐</span>':"")+(r.current?' <span class="tag cur">当前</span>':"")+
+    '<div class="note">'+esc(r.ok?(r.delay+" ms"):(r.note||"不可用"))+"</div></div>"+
+    (r.current?"":'<button class="btn small" data-ep="'+esc(r.name)+'">用这个</button>')+"</div>"
+  ).join("");
+  document.querySelectorAll("#endpointRankList [data-ep]").forEach(b=>b.onclick=async()=>{
+    try{const r=await postJSON("/api/guardian/warp/select",{name:b.dataset.ep});
+      toast(r.note||r.error||"已指定");setTimeout(poll,800);
+    }catch(e){toast("指定失败");}
+  });
+  $("warpResults").innerHTML=(S.warpResults||[]).map(t=>"<li>"+esc(t)+"</li>").join("");
+  $("warpError").textContent=S.warpError||"";
+  $("warpBugBtn").style.display=S.warpError?"":"none";
+}
+$("epRefreshBtn").onclick=async()=>{
+  try{const r=await postJSON("/api/guardian/warp/refresh",null);
+    toast(r.note||r.error||"开始刷新");poll();
+  }catch(e){toast("刷新启动失败");}
+};
+$("warpBugBtn").onclick=()=>saveBugReport();
+
+/* ---- 住宅页 ---- */
+const FALLBACK_CCS=["JP","US","KR","GB","DE"];
+function preloadCountries(){
+  const p=S.homePreload||{};
+  return Array.isArray(p.countries)?p.countries:[];
+}
+function renderHome(on,starting,warpOn){
+  setSwitch($("homeSwitch"),on||starting);
+  $("homeSwitchDesc").textContent=starting?(S.homePhase||"连接中…")
+    :on?"已连通，拨关只断这一条，不影响连接①"
+    :(S.canHome===false&&!warpOn?"先开启连接①，或在设置里填订阅 / 开本地代理":"已关闭，拨开开始拨家宽节点");
+  setProgress($("home2ProgWrap"),$("home2ProgBar"),$("home2ProgLabel"),
+    starting?(S.homePct||5):100,starting?(S.homePhase||"连接中…"):"已连通",starting||on);
+
+  /* 国家芯片：有节点的国家 + 常用五国 */
+  const countries=preloadCountries();
+  const byCC={};countries.forEach(c=>byCC[c.cc]=c);
+  const ccList=[];
+  countries.forEach(c=>{if(!ccList.includes(c.cc))ccList.push(c.cc);});
+  FALLBACK_CCS.forEach(cc=>{if(!ccList.includes(cc))ccList.push(cc);});
+  if(!userPickedCC){
+    const first=countries.find(c=>(c.count||0)>0);
+    if(first)selectedCC=first.cc;
+  }
+  const locked=on||starting;
+  $("countryChips").innerHTML=ccList.map(cc=>{
+    const c=byCC[cc],n=c?(c.count||0):0;
+    const label=(c&&c.label)||CC_NAMES[cc]||cc;
+    return '<button class="chip'+(selectedCC===cc?" on":"")+(locked?" locked":"")+'" data-cc="'+cc+'">'+
+      (FLAGS[cc]||"")+" "+esc(label)+" · "+(n>0?n+" 条":"暂无")+"</button>";
+  }).join("");
+  document.querySelectorAll("#countryChips .chip").forEach(ch=>ch.onclick=()=>{
+    if(locked){toast("连接中不能换国家，先断开住宅连接");return;}
+    selectedCC=ch.dataset.cc;userPickedCC=true;pickedNodeIP="";render();
+  });
+
+  $("homeExit").textContent=on?(S.exitIP||"未测"):"未测";
+  $("homeNode").textContent=on?(S.currentHome||"—"):"—";
+  $("homeBackups").textContent=on?((S.backupCount||0)+" 条"):"—";
+  $("homeFailovers").textContent=(S.failovers||0)+" 次";
+
+  const cur=byCC[selectedCC];
+  const nodes=cur&&Array.isArray(cur.nodes)?cur.nodes:[];
+  const curLabel=(cur&&cur.label)||CC_NAMES[selectedCC]||selectedCC;
+  $("preloadTitle").textContent=curLabel+"家宽节点（"+nodes.length+" 条）"+(locked?"":"，点一行可指定优先拨它");
+  $("homeFallbackLine").textContent=S.homeFallbackNote||"";
+  const rb=$("homeRefreshBtn");
+  rb.disabled=!!S.homeRefreshing;
+  rb.textContent=S.homeRefreshing?"正在刷新…":"刷新家宽节点";
+  $("homeRefreshNote").textContent=S.homeRefreshing?(S.homeRefreshPhase||"刷新中…"):(S.homeRefreshNote||"");
+  const p=S.homePreload||{};
+  $("preloadState").textContent=p.loading?"节点列表加载中…"
+    :(locked?"连接中，节点列表已锁定":(p.updatedAt?("已加载，更新于 "+p.updatedAt):""));
+  if(!nodes.length){
+    $("homeNodeList").innerHTML='<p class="note">这个国家暂时没有可用节点，换个国家，或者点「刷新家宽节点」再拉一批。</p>';
+  }else{
+    $("homeNodeList").innerHTML=nodes.map(n=>{
+      const picked=pickedNodeIP&&pickedNodeIP===n.ip;
+      return '<div class="listrow'+(locked?" locked":" clickable")+(picked?" cur":"")+'" data-ip="'+esc(n.ip)+'">'+
+        '<span class="tag">'+esc(selectedCC)+'</span><div class="grow"><b>'+esc(n.ip)+"</b>"+
+        (n.operator?' <span class="note">（'+esc(n.operator)+"）</span>":"")+
+        (n.recommended?' <span class="tag rec">★ 推荐</span>':"")+
+        (picked?' <span class="tag cur">已选优先</span>':"")+
+        '</div><span class="note">'+(n.ping?("约 "+n.ping+" ms"):"")+"</span></div>";
+    }).join("");
+    document.querySelectorAll("#homeNodeList .listrow").forEach(row=>row.onclick=()=>{
+      if(locked){toast("连接中不能改指定节点，先断开住宅连接");return;}
+      const ip=row.dataset.ip;
+      if(pickedNodeIP===ip){pickedNodeIP="";toast("已取消指定，开启时自动挑");}
+      else{pickedNodeIP=ip;toast("开启时会优先拨 "+ip);}
+      render();
+    });
+  }
+  $("resiModeLine").textContent=S.modeNote||(isAndroid
+    ?(S.vpnOn?"全机流量经家宽出口":"本地代理端口可用，VPN 未开启")
+    :(S.tunOn?"虚拟网卡已接管，流量经家宽出口":S.sysProxyOn?"系统代理已接管，流量经家宽出口":"仅本地代理端口，系统流量未接管"));
+  const sug=$("suggestBtn");
+  if(S.homeSuggestCC&&!on&&!starting){
+    sug.style.display="";
+    sug.textContent="一键切到"+(S.homeSuggestLabel||CC_NAMES[S.homeSuggestCC]||S.homeSuggestCC)+"并开启";
+    sug.onclick=()=>{selectedCC=S.homeSuggestCC;userPickedCC=true;pickedNodeIP="";startHome(S.homeSuggestCC);};
+  }else sug.style.display="none";
+  $("homeRank").innerHTML=(S.homeRank||[]).map(t=>"<li>"+esc(t)+"</li>").join("");
+  $("homeError").textContent=S.lastError||"";
+  $("homeBugBtn").style.display=S.lastError?"":"none";
+}
+$("homeRefreshBtn").onclick=async()=>{
+  try{const r=await postJSON("/api/guardian/home/refresh",null);
+    toast(r.note||r.error||"开始刷新");poll();
+  }catch(e){toast("刷新启动失败");}
+};
+$("homeBugBtn").onclick=()=>saveBugReport();
+
+/* ---- 账户页 ---- */
+function anyConnected(){return effOn("warp")||effStarting("warp")||effOn("home")||effStarting("home");}
+function renderAccounts(){
+  const list=Array.isArray(S.warpAccounts)?S.warpAccounts:[];
+  $("acctHint").textContent=list.length===0?"还没有账户，先注册一个，或者导入已有密钥。"
+    :list.length===1?"只有一个账户，它就是当前在用的。"
+    :"点「设为当前」切换账户，连接中要先断开才能换。";
+  if(!list.length){
+    $("acctList").innerHTML='<p class="note">暂无账户。点下面「新增注册一个账户」，免费、不用邮箱。</p>';
+    return;
+  }
+  $("acctList").innerHTML=list.map(a=>
+    '<div class="acct'+(a.current?" cur":"")+'"><div class="row"><b class="grow">'+esc(a.name)+"</b>"+
+    (a.current?'<span class="tag cur">当前使用</span>':"")+"</div>"+
+    '<div class="meta">注册于 '+esc(a.createdAt||"—")+" · 分配 IPv4 "+esc(a.v4||"—")+" · 密钥尾号 "+esc(a.keyTail||"—")+"</div>"+
+    '<div class="row">'+
+    (a.current?"":'<button class="btn small primary" data-act="switch" data-id="'+esc(a.id)+'">设为当前</button>')+
+    '<button class="btn small" data-act="rename" data-id="'+esc(a.id)+'" data-name="'+esc(a.name)+'">改名</button>'+
+    '<button class="btn small" data-act="export" data-id="'+esc(a.id)+'">导出密钥</button>'+
+    '<button class="btn small red" data-act="delete" data-id="'+esc(a.id)+'" data-name="'+esc(a.name)+'">删除</button>'+
+    "</div></div>"
+  ).join("");
+  document.querySelectorAll("#acctList [data-act]").forEach(b=>b.onclick=()=>accountAction(b));
+}
+async function accountAction(b){
+  const act=b.dataset.act,id=b.dataset.id;
+  if(act==="switch"){
+    if(anyConnected()){toast("连接中不能换账户，先断开");return;}
+    try{const r=await postJSON("/api/guardian/accounts/switch",{id});
+      toast(r.ok===false?(r.error||"切换失败"):"已切换为当前账户");poll();
+    }catch(e){toast("切换失败");}
+  }else if(act==="rename"){
+    const name=prompt("给账户起个新名字",b.dataset.name||"");
+    if(name==null||!name.trim())return;
+    try{const r=await postJSON("/api/guardian/accounts/rename",{id,name:name.trim()});
+      toast(r.ok===false?(r.error||"改名失败"):"已改名");poll();
+    }catch(e){toast("改名失败");}
+  }else if(act==="export"){
+    if(!confirm("导出文件里是完整密钥，等于账户密码。确定要导出吗？"))return;
+    exportAccounts(id,false);
+  }else if(act==="delete"){
+    if(!confirm("删除账户「"+(b.dataset.name||"")+"」？没有备份的话删了就找不回来。"))return;
+    try{const r=await postJSON("/api/guardian/accounts/delete",{id});
+      toast(r.ok===false?(r.error||"删除失败"):"已删除");poll();
+    }catch(e){toast("删除失败");}
+  }
+}
+async function exportAccounts(id,all){
+  try{
+    const r=await postJSON("/api/guardian/accounts/export-save",{id:id||"",all:!!all});
+    if(r&&r.ok){toast(r.note||"已保存");return;}
+    if(r&&r.cancelled){toast("已取消");return;}
+    if(r&&r.unsupported){
+      location.href="/api/guardian/accounts/export?"+(all?"all=1":"id="+encodeURIComponent(id));
+      return;
+    }
+    toast((r&&r.error)||"导出失败");
+  }catch(e){toast("导出失败");}
+}
+$("acctRefreshBtn").onclick=async()=>{await poll();toast("账户列表已刷新");};
+$("acctRegisterBtn").onclick=async()=>{
+  const name=prompt("给新账户起个名字（留空自动命名）","");
+  if(name==null)return;
+  const btn=$("acctRegisterBtn");btn.disabled=true;btn.textContent="注册中，大约十几秒…";
+  try{
+    const r=await postJSON("/api/guardian/accounts/register",{name:name.trim()},60000);
+    toast(r.ok===false?(r.error||"注册失败"):("注册成功："+(r.name||"新账户")));
+  }catch(e){toast("注册失败，检查网络后再试");}
+  btn.disabled=false;btn.textContent="新增注册一个账户";poll();
+};
+$("acctExportAllBtn").onclick=()=>{
+  if(!confirm("导出全部账户的完整密钥，等于导出全部密码。确定吗？"))return;
+  exportAccounts("",true);
+};
+$("importFile").onchange=e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{$("importText").value=String(rd.result||"");toast("文件已读入，点「导入账户」完成");};
+  rd.onerror=()=>toast("文件读取失败");
+  rd.readAsText(f);
+};
+$("importBtn").onclick=async()=>{
+  const text=$("importText").value.trim();
+  if(!text){toast("先把密钥 JSON 粘贴进来");return;}
+  try{
+    const r=await postJSON("/api/guardian/accounts/import",
+      {text,name:$("importName").value.trim(),makeCurrent:$("importMakeCurrent").checked},30000);
+    if(r.ok===false){toast(r.error||"导入失败");return;}
+    toast("导入成功，共 "+(r.count||1)+" 个账户");
+    $("importText").value="";poll();
+  }catch(e){toast("导入失败");}
+};
+
+/* ---- 设置页 ---- */
+const ROUTES=[
+ {id:"smart",t:"智能分流（推荐）",d:"国内站点直连，国外站点走隧道"},
+ {id:"global",t:"全局代理",d:"全部流量都走隧道"},
+ {id:"direct",t:"全局直连",d:"保持连接，但流量不走隧道"}];
+let acctType="warp";
+function renderSettings(){
+  const cur=S.routeMode||"smart";
+  $("routeOpts").innerHTML=ROUTES.map(r=>
+    '<button class="optrow'+(cur===r.id?" on":"")+'" data-route="'+r.id+'"><span class="radio"></span><span>'+
+    '<span class="t">'+r.t+'</span><br><span class="d">'+r.d+"</span></span></button>").join("");
+  document.querySelectorAll("#routeOpts .optrow").forEach(b=>b.onclick=async()=>{
+    if(b.dataset.route===cur)return;
+    if(anyConnected()&&!confirm("切换分流会热重载，连接短暂中断一下，继续吗？"))return;
+    try{const r=await postJSON("/api/guardian/route",{mode:b.dataset.route});
+      toast(r.note||r.error||"已切换");poll();
+    }catch(e){toast("切换失败");}
+  });
+  const curRoute=ROUTES.find(r=>r.id===cur);
+  $("routeNowLine").textContent="当前模式："+(curRoute?curRoute.t:cur);
+
+  /* 设置表单只回填一次，避免覆盖正在编辑的内容；本地端口为空时持续回填 */
+  const es=S.endpointSetting||{};
+  if(!settingsFilled){
+    settingsFilled=true;
+    acctType=es.accountType||"warp";
+    $("useV6Chk").checked=es.useV6!==false;
+    $("endpointSubsText").value=es.customSubs||"";
+    $("manualEndpointText").value=es.manual||"";
+    if(S.pinned)$("pinnedChk").checked=true;
+  }
+  if(!$("localPort").value&&S.localPort)$("localPort").value=S.localPort;
+  $("acctTypeChips").innerHTML=[{id:"warp",t:"个人 WARP（默认）"},{id:"zt",t:"ZeroTrust 团队"}].map(a=>
+    '<button class="chip'+(acctType===a.id?" on":"")+'" data-at="'+a.id+'">'+a.t+"</button>").join("");
+  document.querySelectorAll("#acctTypeChips .chip").forEach(c=>c.onclick=()=>{acctType=c.dataset.at;renderSettings();});
+
+  const zl=S.zeroLog!==false;
+  setSwitch($("zeroLogSwitch"),zl);setSwitch($("zeroLogSwitch2"),zl);
+  const desc=zl?"已开启：不写日志文件，退出清理":"已关闭（诊断模式）：日志会写到本机文件";
+  $("zeroLogDesc").textContent=desc;$("zeroLogDesc2").textContent=desc;
+  $("privacyStateLine").textContent=zl?"当前：零日志开启":"当前：诊断模式，排查完记得切回零日志";
+  if(S.privacyNote)$("privacyText").textContent=S.privacyNote;
+}
+async function saveSettings(okMsg){
+  const body={
+    url:$("subUrl").value.trim(),
+    localPort:parseInt($("localPort").value,10)||0,
+    accountType:acctType,
+    useV6:$("useV6Chk").checked,
+    manual:$("manualEndpointText").value,
+    endpointText:$("manualEndpointText").value,
+    endpointSubs:$("endpointSubsText").value
+  };
+  try{const r=await postJSON("/api/guardian/subscription",body);
+    toast(r.ok===false?(r.error||"保存失败"):okMsg);poll();
+  }catch(e){toast("保存失败");}
+}
+$("saveEndpointBtn").onclick=()=>saveSettings("端点设置已保存");
+$("saveChainBtn").onclick=()=>saveSettings("链式加速已保存");
+$("toggleSubBtn").onclick=()=>{
+  const inp=$("subUrl");
+  const show=inp.type==="password";
+  inp.type=show?"text":"password";
+  $("toggleSubBtn").textContent=show?"隐藏订阅":"显示订阅";
+};
+async function toggleZeroLog(){
+  const next=!(S&&S.zeroLog!==false);
+  try{const r=await postJSON("/api/guardian/privacy",{zeroLog:next});
+    toast(r.note||r.error||(next?"零日志已开启":"已切到诊断模式"));poll();
+  }catch(e){toast("切换失败");}
+}
+$("zeroLogSwitch").onclick=toggleZeroLog;
+$("zeroLogSwitch2").onclick=toggleZeroLog;
+async function dangerAction(kind){
+  const isReset=kind==="reset";
+  const first=isReset
+    ?"重置会删掉本机保存的账户密钥和全部设置，回到首次打开的样子。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定重置吗？"
+    :"卸载会停掉连接、删掉本机全部数据（包括账户密钥和缓存）。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定卸载吗？";
+  if(!confirm(first))return;
+  if(!confirm("再确认一次：密钥已经备份好了吗？点确定就开始"+(isReset?"重置":"卸载")+"。"))return;
+  try{
+    const r=await postJSON("/api/guardian/"+kind,{confirm:true},20000);
+    if(r.ok===false){toast(r.error||"操作失败");return;}
+    if(isReset){welcomeDismissed=false;settingsFilled=false;toast(r.note||"已重置");poll();}
+    else{
+      document.body.innerHTML='<div style="max-width:520px;margin:18vh auto;padding:24px;text-align:center">'+
+        "<h1>已卸载</h1><p>数据已经清干净，程序文件本身请手动删掉。感谢使用家链。</p></div>";
+    }
+  }catch(e){
+    if(!isReset){
+      document.body.innerHTML='<div style="max-width:520px;margin:18vh auto;padding:24px;text-align:center">'+
+        "<h1>已退出</h1><p>程序已经退出；如果还没卸载干净，手动删掉程序文件和数据目录即可。</p></div>";
+    }else toast("重置失败");
+  }
+}
+$("resetBtn").onclick=()=>dangerAction("reset");
+$("uninstallBtn").onclick=()=>dangerAction("uninstall");
+
+/* ---- 日志页与 BUG 报告 ---- */
+function renderLog(){
+  const zl=S.zeroLog!==false;
+  $("logPrivacyLine").textContent=(zl?"零日志开启中：":"诊断模式：")+
+    "下面是内存里的最近日志，关掉程序就没了，不会上传到任何地方。";
+  $("logBox").textContent=S.kernelLog||"（暂无日志）";
+}
+$("logRefreshBtn").onclick=async()=>{await poll();toast("日志已刷新");};
+function localBugReport(){
+  const lines=["家链 HomeLink BUG 报告（前端兜底生成）",
+    "生成时间："+new Date().toLocaleString(),
+    "页面："+document.title,
+    "连接①开关："+(effOn("warp")?"开":effStarting("warp")?"连接中":"关"),
+    "连接②开关："+(effOn("home")?"开":effStarting("home")?"连接中":"关"),
+    "首页状态："+$("homeCur").textContent+" / "+$("homeCurSub").textContent,
+    "","最近日志（尾部）：",
+    ($("logBox").textContent||"").slice(-4000),
+    "","说明：本报告不含账户密钥。"];
+  return lines.join("\n");
+}
+async function fetchBugReport(){
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),8000);
+  try{
+    const r=await fetch("/api/guardian/bug-report",{signal:ctl.signal});
+    if(!r.ok)throw new Error("bad status");
+    return await r.text();
+  }finally{clearTimeout(to);}
+}
+async function saveBugReport(){
+  if(isAndroid&&bridge&&bridge.shareBugReport){
+    let text;
+    try{text=await fetchBugReport();}catch(e){text=localBugReport();}
+    try{bridge.shareBugReport(text);toast("报告已保存，选个方式发出去");return;}catch(e){}
+  }
+  try{
+    const r=await postJSON("/api/guardian/bug-report/save",null,12000);
+    if(r&&r.ok){toast(r.note||"报告已保存");return;}
+    if(r&&r.cancelled){toast("已取消");return;}
+    if(r&&r.unsupported){location.href="/api/guardian/bug-report";return;}
+    throw new Error((r&&r.error)||"save failed");
+  }catch(e){
+    const blob=new Blob([localBugReport()],{type:"text/plain;charset=utf-8"});
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);a.download="家链-BUG报告.txt";a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    toast("后端报告没拿到，已下载前端兜底报告");
+  }
+}
+$("bugSaveBtn").onclick=saveBugReport;
+$("bugCopyBtn").onclick=async()=>{
+  let text;
+  try{text=await fetchBugReport();}
+  catch(e){toast("报告没取到，改用「一键抓取」保存吧");return;}
+  copyText(text,"BUG 报告已复制");
+};
+
+/* ---- 欢迎模态 ---- */
+function renderWelcome(){
+  const show=S&&S.firstRun&&!welcomeDismissed;
+  $("welcomeWrap").classList.toggle("show",!!show);
+}
+$("welcomeLater").onclick=()=>{
+  welcomeDismissed=true;renderWelcome();
+  toast("好，拨连接开关时还会再提醒你");
+};
+$("welcomeImport").onclick=()=>{
+  welcomeDismissed=true;renderWelcome();showPage("acct");
+  $("importFold").open=true;
+  setTimeout(()=>$("importText").focus(),60);
+  toast("把密钥 JSON 粘贴到这里，再点导入");
+};
+$("welcomeRegister").onclick=async()=>{
+  const btn=$("welcomeRegister");
+  btn.disabled=true;$("welcomeError").textContent="";
+  btn.querySelector("b").textContent="注册中，大约十几秒…";
+  try{
+    const r=await postJSON("/api/guardian/accounts/register",{name:""},60000);
+    if(r.ok===false)throw new Error(r.error||"注册失败");
+    welcomeDismissed=true;renderWelcome();
+    toast("注册成功："+(r.name||"新账户"));
+  }catch(e){
+    $("welcomeError").textContent="注册没成功："+e.message+"。检查网络后可以再点一次。";
+  }
+  btn.disabled=false;btn.querySelector("b").textContent="注册新账户（推荐）";
+  poll();
+};
+
+/* ---- 退出 ---- */
+function showExited(){
+  document.body.innerHTML='<div style="max-width:520px;margin:18vh auto;padding:24px;text-align:center">'+
+    "<h1>已退出</h1><p>家链已经退出，网络已恢复原样。想再用就重新打开程序。</p></div>";
+}
+$("exitBtn").onclick=async()=>{
+  const msg=isAndroid
+    ?"退出会断开两条连接、拆掉 VPN、停掉后台服务和常驻通知。确定退出吗？"
+    :"退出会断开两条连接、恢复虚拟网卡和系统代理到原样。确定退出吗？";
+  if(!confirm(msg))return;
+  if(isAndroid&&bridge&&bridge.exitApp){
+    try{postJSON("/api/guardian/exit",null,1500).catch(()=>{});}catch(e){}
+    try{bridge.exitApp();}catch(e){}
+    showExited();return;
+  }
+  let done=false;
+  const finish=()=>{if(!done){done=true;showExited();}};
+  setTimeout(finish,1000);
+  try{await postJSON("/api/guardian/exit",null,3000);}catch(e){}
+  finish();
+};
+
+/* ---- 启动 ---- */
+if(isAndroid)$("androidCard").style.display="";
+poll();
+</script>
+</body>
+</html>
