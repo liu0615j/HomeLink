@@ -1,0 +1,226 @@
+package engine
+
+import (
+	"context"
+	"time"
+
+	"homelink/internal/kernel"
+	"homelink/internal/warp"
+)
+
+// guardLoop 守护循环：12 秒一轮 TryLock，忙则跳过，不与用户操作抢。
+func (a *App) guardLoop() {
+	ticker := time.NewTicker(12 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		a.mu.Lock()
+		exiting := a.exiting
+		a.mu.Unlock()
+		if exiting {
+			return
+		}
+		if !a.opMu.TryLock() {
+			continue
+		}
+		a.guardTickLocked()
+		a.opMu.Unlock()
+	}
+}
+
+func (a *App) guardTickLocked() {
+	if a.android != nil {
+		return // 安卓链中断由引擎自身回纯 WARP
+	}
+	a.mu.Lock()
+	warpOn, homeOn := a.warpOn, a.homeOn
+	starting := a.warpStarting || a.homeStarting
+	a.mu.Unlock()
+	if starting || (!warpOn && !homeOn) || !a.kernel.Running() {
+		return
+	}
+	a.guardTick++
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if !a.probeTraffic(ctx) {
+		a.mu.Lock()
+		a.warpFailStreak++
+		a.homeFailStreak++
+		warpStreak, homeStreak := a.warpFailStreak, a.homeFailStreak
+		pinned := a.homePinned
+		a.mu.Unlock()
+		if homeOn && pinned {
+			a.setHomeProgress(0, 100, "钉死模式：当前链路已断，不自动换 IP")
+			return
+		}
+		if homeOn && homeStreak >= 2 {
+			a.homeFailover(ctx)
+			return
+		}
+		if warpOn && !homeOn && warpStreak >= 2 {
+			a.warpRecover(ctx)
+		}
+		return
+	}
+	a.mu.Lock()
+	a.warpFailStreak, a.homeFailStreak = 0, 0
+	a.warpError = ""
+	delay, lastRetest := a.warpDelay, a.lastRetest
+	a.mu.Unlock()
+	if a.guardTick%5 == 0 {
+		if homeOn {
+			go a.prewarmBackups()
+			go a.measureHomeExit()
+		} else if warpOn {
+			go a.measureWarpExit()
+			go a.refreshWarpDelay()
+		}
+	}
+	// 复测找更快（②未开才做）
+	if warpOn && !homeOn {
+		since := time.Since(lastRetest)
+		if since > 5*time.Minute || (delay > 1500 && since > time.Minute) {
+			a.retestFaster(ctx)
+		}
+	}
+}
+
+func (a *App) refreshWarpDelay() {
+	a.mu.Lock()
+	ep := a.warpEndpoint
+	a.mu.Unlock()
+	if ep == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	if d, err := a.kernel.Control().Delay(ctx, ep, 12*time.Second); err == nil && d > 0 {
+		a.mu.Lock()
+		if a.warpEndpoint == ep {
+			a.warpDelay = d
+		}
+		a.mu.Unlock()
+	}
+}
+
+// retestFaster 定期复测：最快须快至少 40% 且差至少 300ms 才切，失败切回。
+func (a *App) retestFaster(ctx context.Context) {
+	a.mu.Lock()
+	eps, pref, current, curDelay := a.cfgEps, a.epSettings.IPPref, a.warpEndpoint, a.warpDelay
+	a.lastRetest = time.Now()
+	a.mu.Unlock()
+	var names []string
+	for _, c := range warp.PlanCandidates(eps, pref, "", "") {
+		if protoOfName(c.Name) == "h3" {
+			names = append(names, c.Name)
+		}
+		if len(names) >= 16 {
+			break
+		}
+	}
+	if curDelay > 1500 {
+		a.setWarpProgress(0, 100, "当前延迟较高，正在找更快端点…")
+	}
+	results := a.raceDelay(ctx, names, 6*time.Second, 1500*time.Millisecond, 16, nil)
+	best := delayResult{}
+	for _, r := range results {
+		if r.OK && (best.Name == "" || r.Delay < best.Delay) {
+			best = r
+		}
+	}
+	if best.Name == "" || best.Name == current {
+		return
+	}
+	if curDelay > 0 && !(best.Delay*5 <= curDelay*3 && curDelay-best.Delay >= 300) {
+		return
+	}
+	if a.verifyEndpoint(ctx, best.Name, false) {
+		a.mu.Lock()
+		a.warpEndpoint, a.warpDelay, a.warpProto = best.Name, best.Delay, protoOfName(best.Name)
+		a.mu.Unlock()
+		warp.SaveLastGood(a.dir, best.Name, best.Delay)
+		a.publishRank(results, 6*time.Second)
+		a.setWarpProgress(0, 100, "WARP 已连通（已切换更快端点）")
+		go a.measureWarpExit()
+	} else {
+		sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		_ = a.kernel.Control().Select(sctx, kernel.GroupWarp, current)
+		_ = a.kernel.Control().Select(sctx, kernel.GroupFront, current)
+		_ = a.kernel.Control().Select(sctx, kernel.GroupExit, kernel.GroupWarp)
+		cancel()
+	}
+}
+
+// warpRecover ①连续失败换端点；换不回恢复系统代理防锁死。
+func (a *App) warpRecover(ctx context.Context) {
+	a.setWarpProgress(0, 42, "链路中断，正在换端点…")
+	if err := a.pickWarp(ctx, 0); err != nil {
+		a.teardownTakeover()
+		a.mu.Lock()
+		a.warpOn = false
+		a.warpError = "链路已断且换端点失败，已恢复原网络：" + err.Error()
+		a.warpPhase = "已断开"
+		a.warpPct = 0
+		a.mu.Unlock()
+	}
+}
+
+// homeFailover ②断线切换：备用在前、全部家宽在后，逐个验通。
+func (a *App) homeFailover(ctx context.Context) {
+	a.mu.Lock()
+	current, cc := a.homeName, a.homeCC
+	candidates := append([]string(nil), a.backups...)
+	for _, name := range a.homeNames {
+		if name != current && !contains(candidates, name) {
+			candidates = append(candidates, name)
+		}
+	}
+	ipBy := a.homeIPBy
+	a.mu.Unlock()
+	ctrl := a.kernel.Control()
+	for _, name := range candidates {
+		if name == current {
+			continue
+		}
+		d, err := ctrl.Delay(ctx, name, 8*time.Second)
+		if err != nil || d <= 0 {
+			continue
+		}
+		sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		_ = ctrl.Select(sctx, kernel.GroupHome, name)
+		_ = ctrl.Select(sctx, kernel.GroupExit, kernel.GroupHome)
+		cancel()
+		if a.probeTraffic(ctx) {
+			a.mu.Lock()
+			a.homeName, a.homeIP = name, ipBy[name]
+			a.failovers++
+			a.homeFailStreak, a.warpFailStreak = 0, 0
+			a.mu.Unlock()
+			a.setHomeProgress(0, 100, "家宽已自动接上新节点")
+			a.log.Logf("家宽 failover 成功：%s", name)
+			go a.measureHomeExit()
+			go a.prewarmBackups()
+			return
+		}
+	}
+	// 家宽全拨不通怀疑前置死了：①开着先重选端点再重拨一轮
+	a.mu.Lock()
+	warpOn := a.warpOn
+	a.mu.Unlock()
+	if warpOn {
+		a.setHomeProgress(0, 60, "家宽全不通，怀疑前置中断，正在重选端点…")
+		if err := a.pickWarp(ctx, 0); err == nil {
+			op := connectOp{kind: "home", cc: cc}
+			if err := a.pickHome(ctx, 0, cc, op); err == nil {
+				a.mu.Lock()
+				a.failovers++
+				a.homeFailStreak = 0
+				a.mu.Unlock()
+				return
+			}
+		}
+	}
+	a.mu.Lock()
+	a.lastError = "家宽链路已断，守护会继续重试；也可手动断开后换国家"
+	a.mu.Unlock()
+	a.setHomeProgress(0, 100, "家宽链路中断，守护重试中")
+}
