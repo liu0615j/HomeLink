@@ -229,16 +229,49 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 		}
 		altNames = append(altNames, alt.Name)
 		lines := strings.Split(strings.TrimRight(alt.YAML, " \t\r\n"), "\n")
-		var e strings.Builder
+		// 兼容两种入参格式：字段逐行（文档格式），或已带列表标记与缩进
+		// （"  - name: ...\n    type: ..."）。后者若直接再加一层 "- "，
+		// 会生成嵌套列表，内核预检报 cannot unmarshal !!seq into map。
+		// 先剥掉首行的 "- "，再按其余行的公共缩进去缩进后统一渲染。
 		for i, ln := range lines {
-			ln = strings.TrimRight(ln, " \t\r")
-			if i == 0 {
-				e.WriteString("  - " + ln + "\n")
-			} else if ln == "" {
-				e.WriteString("\n")
-			} else {
-				e.WriteString("    " + ln + "\n")
+			lines[i] = strings.TrimRight(ln, " \t\r")
+		}
+		first := -1
+		for i, ln := range lines {
+			if strings.TrimSpace(ln) != "" {
+				first = i
+				break
 			}
+		}
+		if first < 0 {
+			continue
+		}
+		head := strings.TrimLeft(lines[first], " \t")
+		head = strings.TrimPrefix(head, "- ")
+		minIndent := -1
+		for _, ln := range lines[first+1:] {
+			if strings.TrimSpace(ln) == "" {
+				continue
+			}
+			indent := len(ln) - len(strings.TrimLeft(ln, " "))
+			if minIndent < 0 || indent < minIndent {
+				minIndent = indent
+			}
+		}
+		if minIndent < 0 {
+			minIndent = 0
+		}
+		var e strings.Builder
+		e.WriteString("  - " + head + "\n")
+		for _, ln := range lines[first+1:] {
+			if strings.TrimSpace(ln) == "" {
+				e.WriteString("\n")
+				continue
+			}
+			if len(ln) >= minIndent {
+				ln = ln[minIndent:]
+			}
+			e.WriteString("    " + ln + "\n")
 		}
 		entries = append(entries, strings.TrimRight(e.String(), "\n"))
 	}
