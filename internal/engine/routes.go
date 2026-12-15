@@ -227,8 +227,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc(g+"/recover", func(w http.ResponseWriter, r *http.Request) {
 		if postOnly(w, r) {
-			a.teardownTakeover()
-			okNote(w, "已恢复原网络（连接状态不变）")
+			okNote(w, a.recoverNetwork())
 		}
 	})
 	mux.HandleFunc(g+"/elevate", func(w http.ResponseWriter, r *http.Request) {

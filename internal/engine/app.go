@@ -18,6 +18,7 @@ import (
 	"homelink/internal/kernel"
 	"homelink/internal/model"
 	"homelink/internal/nodes"
+	"homelink/internal/platform"
 	"homelink/internal/warp"
 )
 
@@ -176,6 +177,8 @@ func NewApp() *App {
 		exitFn:       os.Exit,
 	}
 	a.loadSettings()
+	// 上次异常退出可能把系统代理残留在自己端口上，先清掉免得一打开就断网。
+	platform.ClearStaleOwnProxy(a.proxyAddr())
 	cacheDir := dir
 	if v := strings.TrimSpace(os.Getenv("HL_CACHE_DIR")); v != "" {
 		cacheDir = v

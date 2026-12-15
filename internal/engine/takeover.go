@@ -100,7 +100,7 @@ func (a *App) applySysProxy() {
 // teardownTakeover 干净拆除接管：关 TUN、恢复系统代理原值。
 func (a *App) teardownTakeover() {
 	a.mu.Lock()
-	tunOn, sysOn := a.tunOn, a.sysProxyOn
+	tunOn := a.tunOn
 	a.tunOn, a.sysProxyOn = false, false
 	a.mu.Unlock()
 	if tunOn && a.kernel.Running() {
@@ -108,9 +108,23 @@ func (a *App) teardownTakeover() {
 		_ = a.kernel.Control().PatchTun(ctx, false)
 		cancel()
 	}
-	if sysOn {
-		_ = platform.RestoreSystemProxy()
+	// 不看 sysProxyOn 标记：标记可能已先被清掉，但保存的原代理状态还在，
+	// 没保存过时 Restore 本身是无操作。
+	_ = platform.RestoreSystemProxy()
+}
+
+// recoverNetwork 「一键恢复网络」：拆接管之外，还要清掉指向已失效本机端口的
+// 系统代理残留（断开后、软件重启后点这个按钮也要真能恢复上网）。
+func (a *App) recoverNetwork() string {
+	a.teardownTakeover()
+	note, err := platform.RecoverSystemProxy(a.proxyAddr())
+	if err != nil {
+		return "恢复系统代理失败：" + err.Error()
 	}
+	a.mu.Lock()
+	a.modeNote = note
+	a.mu.Unlock()
+	return note
 }
 
 // modeStatusText 状态文案严格对齐选择与实际。
