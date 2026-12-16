@@ -268,7 +268,7 @@ struct GoogleLoginView: View {
             }
             .navigationTitle("谷歌登录")
             .navigationBarItems(leading: Button("取消") { dismiss() })
-            .onChange(of: manager.authAllowed) { _, allowed in
+            .onChange(of: manager.authAllowed) { allowed in
                 if allowed { dismiss() }
             }
         }
