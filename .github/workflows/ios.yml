@@ -25,15 +25,14 @@ jobs:
       - name: 安装 gomobile 与 XcodeGen
         run: |
           go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           brew install xcodegen
 
       - name: gomobile 打 Go 核心 XCFramework
         run: |
-          # ios.mod 副本承接 x/mobile/bind 依赖，不改仓库的 android.mod
-          cp android.mod ios.mod
-          cp android.sum ios.sum
-          export GOFLAGS="-modfile=ios.mod"
+          # gomobile 要求 x/mobile 在当前模块（go.mod）里，-modfile 副本它认不出。
+          # 这里只改 CI 检出副本的 go.mod，不提交回仓库。
           go get golang.org/x/mobile/bind@latest
           go get -tool golang.org/x/mobile/cmd/gobind@latest
           mkdir -p ios-app/Frameworks
