@@ -267,11 +267,7 @@ struct GoogleLoginView: View {
                 }
             }
             .navigationTitle("谷歌登录")
-            .toolbar(content: {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-            })
+            .navigationBarItems(leading: Button("取消") { dismiss() })
             .onChange(of: manager.authAllowed) { _, allowed in
                 if allowed { dismiss() }
             }
