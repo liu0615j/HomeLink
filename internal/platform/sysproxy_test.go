@@ -249,3 +249,37 @@ func TestPacLoopbackDeadHTTPProbe(t *testing.T) {
 		t.Error("能取到的本机 PAC 不应判失效")
 	}
 }
+
+func TestParseSystemProxyURL(t *testing.T) {
+	cases := []struct {
+		name   string
+		enable bool
+		server string
+		scheme string
+		want   string
+	}{
+		{"单一格式", true, "127.0.0.1:10808", "https", "http://127.0.0.1:10808"},
+		{"单一格式带scheme", true, "http://127.0.0.1:7890", "https", "http://127.0.0.1:7890"},
+		{"分协议https优先", true, "http=127.0.0.1:10808;https=127.0.0.1:10809;socks=127.0.0.1:10810", "https", "http://127.0.0.1:10809"},
+		{"分协议http优先", true, "http=127.0.0.1:10808;https=127.0.0.1:10809", "http", "http://127.0.0.1:10808"},
+		{"https缺项退http", true, "http=127.0.0.1:10808;socks=127.0.0.1:10810", "https", "http://127.0.0.1:10808"},
+		{"只有socks转socks5", true, "socks=127.0.0.1:10810", "https", "socks5://127.0.0.1:10810"},
+		{"开关关着", false, "127.0.0.1:10808", "https", ""},
+		{"空地址", true, "  ", "https", ""},
+		{"只有ftp", true, "ftp=127.0.0.1:21", "https", ""},
+		{"端口非法", true, "127.0.0.1:abc", "https", ""},
+		{"端口越界", true, "127.0.0.1:99999", "https", ""},
+		{"带路径拒绝", true, "http://127.0.0.1:10808/pac", "https", ""},
+		{"空格容忍", true, " https = 127.0.0.1:10808 ; http=127.0.0.1:10809 ", "https", "http://127.0.0.1:10808"},
+	}
+	for _, c := range cases {
+		got := parseSystemProxyURL(c.enable, c.server, c.scheme)
+		gotStr := ""
+		if got != nil {
+			gotStr = got.String()
+		}
+		if gotStr != c.want {
+			t.Errorf("%s: parseSystemProxyURL(%v,%q,%q)=%q, want %q", c.name, c.enable, c.server, c.scheme, gotStr, c.want)
+		}
+	}
+}

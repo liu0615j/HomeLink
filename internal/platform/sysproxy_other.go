@@ -2,6 +2,8 @@
 
 package platform
 
+import "net/url"
+
 // SetSystemProxy 在非 Windows 上为空操作（接管走 TUN 或仅端口）。
 func SetSystemProxy(addr string) error { return nil }
 
@@ -21,3 +23,7 @@ func SystemProxyPointsAt(ownAddr string) (points, known bool) { return false, fa
 
 // SystemProxyLoopbackPorts 非 Windows 无系统代理注册表，返回空。
 func SystemProxyLoopbackPorts(ownAddr string) []int { return nil }
+
+// CurrentSystemProxyURL 非 Windows 无系统代理注册表，返回 nil（直连；
+// 安卓/iOS 靠隧道/系统网络）。
+func CurrentSystemProxyURL(scheme string) *url.URL { return nil }

@@ -228,28 +228,28 @@ func (v *GoogleVerifier) fetchJWKS(ctx context.Context) (map[string]*rsa.PublicK
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, ErrUnreachable
+		return nil, unreachableKind(stageVerify, "bad_response")
 	}
 	req.Header.Set("Accept", "application/json")
 	client := v.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultHTTPTimeout}
+		client = defaultHTTPClient()
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, ErrUnreachable
+		return nil, unreachable(stageVerify, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, ErrUnreachable
+		return nil, unreachableKind(stageVerify, "http_5xx")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if err != nil {
-		return nil, ErrUnreachable
+		return nil, unreachable(stageVerify, err)
 	}
 	var doc jwksDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, ErrUnreachable
+		return nil, unreachableKind(stageVerify, "bad_response")
 	}
 	keys := make(map[string]*rsa.PublicKey, len(doc.Keys))
 	for _, k := range doc.Keys {
@@ -275,7 +275,7 @@ func (v *GoogleVerifier) fetchJWKS(ctx context.Context) (map[string]*rsa.PublicK
 		keys[k.Kid] = &rsa.PublicKey{N: n, E: e}
 	}
 	if len(keys) == 0 {
-		return nil, ErrUnreachable
+		return nil, unreachableKind(stageVerify, "bad_response")
 	}
 	return keys, nil
 }

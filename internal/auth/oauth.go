@@ -131,18 +131,18 @@ func (m *Manager) tokenRequest(ctx context.Context, form url.Values, keepRefresh
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		m.cfg.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return Tokens{}, ErrUnreachable
+		return Tokens{}, unreachableKind(stageToken, "bad_response")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	resp, err := m.cfg.HTTPClient.Do(req)
 	if err != nil {
-		return Tokens{}, ErrUnreachable
+		return Tokens{}, unreachable(stageToken, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if err != nil {
-		return Tokens{}, ErrUnreachable
+		return Tokens{}, unreachable(stageToken, err)
 	}
 	var parsed tokenResponseBody
 	_ = json.Unmarshal(data, &parsed)

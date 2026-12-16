@@ -4,6 +4,7 @@ package platform
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -313,4 +314,26 @@ func SystemProxyLoopbackPorts(ownAddr string) []int {
 		return nil
 	}
 	return loopbackProxyPorts(server, ownAddr)
+}
+
+// CurrentSystemProxyURL 读当前系统代理并解析成代理 URL（scheme 为
+// 目标请求协议）。每次调用都现读注册表，用户中途开关代理软件能跟上。
+// 开关关着、无地址、只有 PAC 或读不到时返回 nil（直连）。
+func CurrentSystemProxyURL(scheme string) *url.URL {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	key, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsKey, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer key.Close()
+	enable, _, err := key.GetIntegerValue("ProxyEnable")
+	if err != nil || enable == 0 {
+		return nil
+	}
+	server, _, err := key.GetStringValue("ProxyServer")
+	if err != nil {
+		return nil
+	}
+	return parseSystemProxyURL(true, server, scheme)
 }

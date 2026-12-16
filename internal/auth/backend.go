@@ -63,32 +63,32 @@ func (c *BackendClient) Session(ctx context.Context, idToken string) (SessionRes
 		"platform": NormalizePlatform(c.Platform),
 	})
 	if err != nil {
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachableKind(stageBackend, "bad_response")
 	}
 	cfg := Config{BackendURL: c.BackendURL}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.sessionURL(), bytes.NewReader(body))
 	if err != nil {
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachableKind(stageBackend, "bad_response")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	client := c.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultHTTPTimeout}
+		client = defaultHTTPClient()
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachable(stageBackend, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if err != nil {
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachable(stageBackend, err)
 	}
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusUnauthorized, http.StatusForbidden:
 	default:
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachableKind(stageBackend, "http_5xx")
 	}
 	var parsed sessionResponseBody
 	if err := json.Unmarshal(data, &parsed); err != nil {
@@ -97,7 +97,7 @@ func (c *BackendClient) Session(ctx context.Context, idToken string) (SessionRes
 		if resp.StatusCode == http.StatusUnauthorized {
 			return SessionResponse{HTTPStatus: resp.StatusCode, Status: "invalid"}, nil
 		}
-		return SessionResponse{}, ErrUnreachable
+		return SessionResponse{}, unreachableKind(stageBackend, "bad_response")
 	}
 	status := strings.TrimSpace(parsed.Status)
 	if resp.StatusCode == http.StatusUnauthorized && status == "" {

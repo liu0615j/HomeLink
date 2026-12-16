@@ -74,7 +74,8 @@ const (
 // ErrNotLoggedIn 表示本机还没有登录会话。
 var ErrNotLoggedIn = errors.New(reasonNotLoggedIn)
 
-// ErrUnreachable 表示后台（或谷歌 token 接口）联系不上。
+// ErrUnreachable 表示登录网络请求联系不上（换令牌/验签/后台），
+// 实际返回的是带阶段的 unreachableError，errors.Is 可判。
 // 错误信息不包含 token / secret。
 var ErrUnreachable = errors.New(reasonUnreachable)
 
@@ -165,7 +166,7 @@ func (c Config) normalized() Config {
 		c.AssertionPublicKey = DefaultAssertionPublicKey()
 	}
 	if c.HTTPClient == nil {
-		c.HTTPClient = &http.Client{Timeout: defaultHTTPTimeout}
+		c.HTTPClient = defaultHTTPClient()
 	}
 	if c.Now == nil {
 		c.Now = time.Now

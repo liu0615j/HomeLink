@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v11 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v12 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -157,11 +157,15 @@ Windows job 拉官方 Mihomo compatible zip 内嵌、生成图标/版本资源�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v11（安卓 versionCode 11 / versionName 1.0.10；iOS 1.0.10 (11)）。
+  当前版本 v12（安卓 versionCode 12 / versionName 1.0.11；iOS 1.0.11 (12)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与记录里。
-  v11 尚未真机验证。
+  v12 修复登录网络：谷歌换令牌/验签/联系后台的请求跟随 Windows
+  系统代理（国内直连常被挡、浏览器靠别的代理软件能通时，登录
+  不再卡在「无法联系后台」），代理连接层失败自动回退直连，
+  失败原因按阶段显示。仅 PAC、无 ProxyServer 时仍直连。
+  v11/v12 尚未真机验证。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，

@@ -288,7 +288,7 @@ func (m *Manager) LoginWithTokens(ctx context.Context, tokens Tokens, nonce stri
 	}
 	resp, err := m.backend.Session(ctx, tokens.IDToken)
 	if err != nil {
-		return m.State(), ErrUnreachable
+		return m.State(), err // 已带阶段（联系后台）
 	}
 	if resp.HTTPStatus == 401 {
 		return m.State(), errors.New(reasonLoginExpired)

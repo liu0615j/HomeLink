@@ -269,3 +269,108 @@ func proxyStateClean(enable bool, server, pac, ownAddr string, listening func(st
 	plan := planProxySweep(enable, server, pac, ownAddr, listening, pacDead)
 	return !plan.disable && !plan.clearServer && !plan.deletePAC
 }
+
+// parseSystemProxyURL 把注册表 ProxyEnable/ProxyServer 解析成给
+// http.Transport 用的代理 URL。scheme 是目标请求协议（https/http）。
+// 支持两种写法：单一 "host:port"（按 http 代理），以及分协议
+// "http=host:port;https=host:port;socks=host:port"（https 请求优先
+// https 项，其次 http 项，最后 socks 项转 socks5://）。
+// 开关关着、地址为空或解析不合法时返回 nil（直连）。
+// PAC（AutoConfigURL）不在此处理：只有 PAC 没有 ProxyServer 时直连。
+func parseSystemProxyURL(enable bool, server, scheme string) *url.URL {
+	if !enable {
+		return nil
+	}
+	server = strings.TrimSpace(server)
+	if server == "" {
+		return nil
+	}
+	entries := map[string]string{}
+	single := ""
+	for _, part := range strings.Split(server, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if i := strings.Index(part, "="); i >= 0 {
+			proto := strings.ToLower(strings.TrimSpace(part[:i]))
+			addr := strings.TrimSpace(part[i+1:])
+			if proto != "" && addr != "" {
+				entries[proto] = addr
+			}
+			continue
+		}
+		if single == "" {
+			single = part
+		}
+	}
+	if len(entries) == 0 {
+		if single == "" {
+			return nil
+		}
+		return proxyAddrURL(single, "http")
+	}
+	var order []string
+	if strings.EqualFold(scheme, "https") {
+		order = []string{"https", "http", "socks"}
+	} else {
+		order = []string{"http", "https", "socks"}
+	}
+	for _, proto := range order {
+		addr, ok := entries[proto]
+		if !ok {
+			continue
+		}
+		def := "http"
+		if proto == "socks" {
+			def = "socks5"
+		}
+		if u := proxyAddrURL(addr, def); u != nil {
+			return u
+		}
+	}
+	return nil
+}
+
+// proxyAddrURL 把单个代理地址（可带 scheme）解析成 URL 并校验。
+// defScheme 是地址没写 scheme 时默认用的协议。
+func proxyAddrURL(addr, defScheme string) *url.URL {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return nil
+	}
+	raw := addr
+	if !strings.Contains(addr, "://") {
+		raw = defScheme + "://" + addr
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil
+	}
+	if u.Path != "" && u.Path != "/" {
+		return nil
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return nil
+	}
+	host := u.Hostname()
+	if host == "" || strings.ContainsAny(host, " \t") {
+		return nil
+	}
+	if p := u.Port(); p != "" {
+		port, err := strconv.Atoi(p)
+		if err != nil || port <= 0 || port > 65535 {
+			return nil
+		}
+	} else if strings.Contains(u.Host, ":") && net.ParseIP(host) == nil {
+		// host: 后面端口为空/非法（如 "127.0.0.1:"、"127.0.0.1:abc"）。
+		return nil
+	}
+	u.Path = ""
+	return u
+}

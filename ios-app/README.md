@@ -5,8 +5,10 @@
 验证结果与剩余清单。**未签名、未装真机前不要当作成品。**
 注：v10 已按 tai 定案改谷歌账号登录（只有他同意的邮箱能用、
 带后台）并加代理共享，iOS 代码已同步替换；v11 修复登录回跳
-（有效期延长到 15 分钟、失败原因可见），iOS 侧同步了有效期。
-v11 改动后须重跑 macOS 未签名编译，真机仍未验证。
+（有效期延长到 15 分钟、失败原因可见），iOS 侧同步了有效期；
+v12 登录请求跟随 Windows 系统代理（iOS 无系统代理注册表，
+保持直连/隧道），失败原因按阶段显示。
+v11/v12 改动后须重跑 macOS 未签名编译，真机仍未验证。
 
 ## 已完成（2026-12-16，代码已上传 GitHub）
 
@@ -98,9 +100,9 @@ v11 改动后须重跑 macOS 未签名编译，真机仍未验证。
 
 ## 验证结果（2026-12-16 本机 Linux 实际运行）
 - `gofmt -l .` 干净。
-- v10/v11 本地验证见仓库根 README 与交付报告（auth/lanshare/engine/
+- v10/v11/v12 本地验证见仓库根 README 与交付报告（auth/lanshare/engine/
   iosbridge 单测、race、三端交叉编译）；Swift 本机无法编译，
-  只做静态核对，v11 改动后须重跑 macOS CI。
+  只做静态核对，v11/v12 改动后须重跑 macOS CI。
 - 此前（激活版）`go test ./...` 全过、race 与交叉编译通过。
 - `go test -race` iosbridge/androidengine/nodes 全过。
 - `GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build -modfile=android.mod`
@@ -120,7 +122,7 @@ v11 改动后须重跑 macOS 未签名编译，真机仍未验证。
   此前 run #1–#5 依次卡在 macos-14 runner 退役、x/mobile 依赖
   探针、internal 包 import、Swift 协议命名，均已修复。
   **注意：run #6 是旧激活版代码；其后 v10 代码已由 run #10
-  未签名编译通过。v11 改动后须手动触发 ios workflow 重跑。**
+  未签名编译通过。v11/v12 改动后须手动触发 ios workflow 重跑。**
 
 ## 没验证的（不要当成已验证）
 - 真机一切未测：谷歌登录回跳、待同意/停用断开、代理共享监听与
