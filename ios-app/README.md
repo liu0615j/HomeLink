@@ -3,6 +3,9 @@
 2026-12-16 tai 决定开始做苹果手机版，并决定先不花钱开通 Apple Developer
 账号（有赞助再开通），先把不用签名的代码全部做完。本文记录已完成项、
 验证结果与剩余清单。**未签名、未装真机前不要当作成品。**
+注：tai 已决定下一版改谷歌账号登录（只有他同意的邮箱能用、
+带后台），当前 iOS 代码仍是激活码门禁，改造时须与
+Windows/安卓同步替换并重跑未签名编译。
 
 ## 已完成（2026-12-16，代码已上传 GitHub）
 
@@ -48,8 +51,9 @@
   轮询显示（阶段/错误/前置/家宽）。
 - 激活码在主 App 输入，经 Go 桥接本机验签后存 App Group 容器，
   扩展进程独立复核（界面状态不作数）。
-- 所有 gomobile 调用集中在 `Shared/GoBridge.swift`：首次 macOS
-  编译若生成命名不一致，只改这一个文件。
+- 所有 gomobile 调用集中在 `Shared/GoBridge.swift`，命名已按
+  macOS CI 实际生成结果核对（接口协议在 Swift 侧带 `Protocol`
+  后缀，如 `IosbridgePacketHandlerProtocol`）。
 
 ### 4. PacketTunnel 扩展（`PacketTunnel/`）
 - `startTunnel`：读 App Group 数据目录 → 激活门禁（未激活直接
@@ -69,11 +73,16 @@
   `Frameworks/Iosbridge.xcframework`（静态，不嵌入）。
   部署目标 iOS 16.0（用了 NavigationStack）。
 - `build-ios.sh`：macOS 上 gomobile bind + xcodegen +
-  xcodebuild 未签名编译。gomobile 的 x/mobile/bind 依赖用
-  `ios.mod` 副本承接，不污染仓库的 android.mod（已 gitignore）。
-- `.github/workflows/ios.yml`：手动触发、macOS runner、未签名
-  编译检查；签名/TestFlight 步骤与所需 Secrets 名单以注释写明，
-  无任何证书/密钥。**已随代码上传，未触发。**
+  xcodebuild 未签名编译。gomobile 要求 x/mobile 在 go.mod 里且
+  认不出 `-modfile` 副本，脚本临时用 `android.mod` 盖 go.mod
+  （移动依赖版本以它为准，避免缺失依赖被拉成最新版）再
+  `go get` x/mobile，退出时还原，不污染仓库。
+- `.github/workflows/ios.yml`：手动触发、macos-15 runner、
+  未签名编译检查；签名/TestFlight 步骤与所需 Secrets 名单以
+  注释写明，无任何证书/密钥。
+- 桥接包在仓库根 `iosbridge/`，不能挪进 `internal/`：gomobile
+  生成代码在模块外 import，internal 包会被 Go 拒绝（CI run #4
+  实测）。
 
 ## 验证结果（2026-12-16 本机 Linux 实际运行）
 - `gofmt -l .` 干净。
@@ -92,14 +101,14 @@
 - `project.yml`/`ios.yml` YAML 解析通过；Info.plist/entitlements
   plist 解析通过；`build-ios.sh` 语法检查通过。
 - grep 确认新代码无原作者名字/原项目名/私钥/激活码全文。
+- **macOS CI 未签名编译已通过**：run #6
+  （https://github.com/liu0615j/HomeLink/actions/runs/49736557568，
+  基于 main@76b7594）gomobile bind、XcodeGen 工程生成、
+  xcodebuild 未签名编译（主 App + PacketTunnel 扩展）全部成功。
+  此前 run #1–#5 依次卡在 macos-14 runner 退役、x/mobile 依赖
+  探针、internal 包 import、Swift 协议命名，均已修复。
 
 ## 没验证的（不要当成已验证）
-- **Swift 未编译**：本机无 Xcode。已逐文件自查语法与 iOS 16 API
-  用法，但 gomobile 生成的 Swift 命名（`Iosbridge*` 函数/协议）
-  是按 gomobile 惯例写的，首次 macOS CI 编译可能要改
-  `Shared/GoBridge.swift` 一处。
-- gomobile bind 本身未跑过（需 macOS）；`GOFLAGS=-modfile=ios.mod`
-  传给 gomobile 的做法未实测。
 - 真机一切未测：隧道建立、变绿上网、关开关本地有网、家宽出口、
   被停用断开、扩展内存是否超 50MB、包泵吞吐（当前逐包
   writePackets，未做批量合并）、`startTunnel` 最长约 90 秒才
@@ -113,8 +122,8 @@
    Extensions（packet-tunnel-provider）与 App Groups 两个
    capability，生成描述文件；证书/描述文件走 GitHub Secrets
    或本机钥匙串，绝不进仓库。
-3. 手动触发 `.github/workflows/ios.yml` 跑通未签名编译；
-   修掉 Swift/gomobile 命名等编译问题。
+3. ~~手动触发 `.github/workflows/ios.yml` 跑通未签名编译~~
+   已完成（run #6 成功，见上）。改动 iOS 代码后需重跑。
 4. 接签名步骤（workflow 注释已列 Secrets 名单），archive 出包，
    先装 tai 自己 iPhone 真机验证：激活 → 注册账户 → 变绿上网 →
    家宽出口 → 关开关本地有网 → 停用断开。
