@@ -24,13 +24,17 @@ if ! command -v xcodegen >/dev/null; then
   exit 1
 fi
 
-# gomobile 生成代码依赖 golang.org/x/mobile/bind。用一份 ios.mod 副本
-# 承接这个依赖，不污染仓库的 android.mod/go.mod（ios.mod 已 gitignore）。
-cp android.mod ios.mod
-cp android.sum ios.sum
-export GOFLAGS="-modfile=ios.mod"
+# gomobile 要求 x/mobile 在当前模块（go.mod）里，-modfile 副本它认不出。
+# 临时写入 go.mod/go.sum，脚本退出时还原，不污染仓库。
+cp go.mod go.mod.bak-iosbuild
+cp go.sum go.sum.bak-iosbuild
+trap 'mv -f go.mod.bak-iosbuild go.mod; mv -f go.sum.bak-iosbuild go.sum' EXIT
 go get golang.org/x/mobile/bind@latest
 go get -tool golang.org/x/mobile/cmd/gobind@latest
+if ! command -v gobind >/dev/null; then
+  go install golang.org/x/mobile/cmd/gobind@latest
+  export PATH="$PATH:$(go env GOPATH)/bin"
+fi
 
 echo "gomobile bind（ios/arm64）…"
 mkdir -p ios-app/Frameworks
