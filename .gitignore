@@ -4,3 +4,5 @@ dist/
 *.exe
 android-app/build/
 android-app/native/
+*.syso
+HomeLink-Windows-*-Setup.exe

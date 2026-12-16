@@ -29,9 +29,21 @@ Windows 和 Android 都能用，内部界面采用类似小火箭的白底黑字
   freesub / SOLProxy 免费家宽资源区。
 - **诊断**：内存日志、一键抓取脱敏 BUG 报告（可复制 / 保存 / 安卓分享）。
 
+## 下载与安装（Windows）
+
+**推荐下载安装程序** `HomeLink-Windows-<版本>-Setup.exe`：双击安装，不用管理员权限，
+装完桌面和开始菜单都会出现「家链」图标，以后双击桌面图标打开就行；
+不用了可以在 Windows「设置 → 应用」里卸载（卸载只删程序，账户数据保留）。
+升级时直接运行新版安装程序覆盖即可，**不用重新注册账户**（账户数据存在
+`%LOCALAPPDATA%\HomeLink`，和安装目录分开，升级/卸载都不删）。
+安装前请先退出正在运行的家链（安装程序会提醒），这样它能先恢复网络再覆盖。
+
+便携版 `HomeLink-Windows-<版本>.zip` 是备选：解压后双击 `家链.exe` 直接运行，
+不建快捷方式，适合临时试用；和安装版共用同一份账户数据。
+
 ## 首次使用
 
-1. 打开程序（Windows 双击 `家链.exe`；安卓打开 App），面板会自己弹出来。
+1. 打开程序（Windows 双击桌面「家链」图标；安卓打开 App），面板会自己弹出来。
 2. 第一次会提示准备 WARP 账户：点「注册新账户」即可，免费、不用邮箱不用绑卡，
    大约十几秒；已经有密钥的可以选「导入已有密钥」。
 3. 回首页点连接开关：一键先连 WARP、再自动连家宽出口。家宽页可以先选国家，
@@ -62,8 +74,13 @@ Windows 和 Android 都能用，内部界面采用类似小火箭的白底黑字
 先把官方 zip 放到 `internal/kernel/assets/`，再构建：
 
 ```powershell
+# 先生成图标/版本信息资源（cmd/homelink/HomeLink.ico 由 internal/panel/icon.png
+# 生成多尺寸图标，versioninfo.json 是产品名/版本号；.syso 构建时生成不入库）
+go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o cmd/homelink/resource_windows_amd64.syso cmd/homelink/versioninfo.json
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
+# 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
+ISCC.exe /DAppVersion=v8 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -87,8 +104,11 @@ Go 子进程以 `-modfile=android.mod` 交叉编译为 `libhomelink.so`
 ### CI
 
 推送 `v*` 标签或手动触发 `.github/workflows/build.yml`：
-Windows job 拉官方 Mihomo compatible zip 内嵌后出 `家链.exe` 并打
-`HomeLink-Windows-<版本>.zip`；安卓 job 用 JDK 17 跑 `android-app/build.sh` 出 APK
+Windows job 拉官方 Mihomo compatible zip 内嵌、生成图标/版本资源后出
+带家链图标的 `家链.exe`，打便携包 `HomeLink-Windows-<版本>.zip`，
+并用 Inno Setup 出安装程序 `HomeLink-Windows-<版本>-Setup.exe`
+（免管理员装到 `%LOCALAPPDATA%\Programs\HomeLink`，桌面/开始菜单快捷方式，
+可卸载，升级保留账户数据）；安卓 job 用 JDK 17 跑 `android-app/build.sh` 出 APK
 （配置了 `ANDROID_KEYSTORE_BASE64` 等 Secret 用正式钥匙，否则生成 debug 钥匙）。
 
 ### 环境变量
@@ -101,7 +121,7 @@ Windows job 拉官方 Mihomo compatible zip 内嵌后出 `家链.exe` 并打
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v7（安卓 versionCode 7 / versionName 1.0.6）。
+  当前版本 v8（安卓 versionCode 8 / versionName 1.0.7）。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，
