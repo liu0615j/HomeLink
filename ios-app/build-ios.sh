@@ -30,6 +30,7 @@ cp android.mod ios.mod
 cp android.sum ios.sum
 export GOFLAGS="-modfile=ios.mod"
 go get golang.org/x/mobile/bind@latest
+go get -tool golang.org/x/mobile/cmd/gobind@latest
 
 echo "gomobile bind（ios/arm64）…"
 mkdir -p ios-app/Frameworks
