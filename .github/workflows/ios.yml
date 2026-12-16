@@ -32,13 +32,17 @@ jobs:
       - name: gomobile 打 Go 核心 XCFramework
         run: |
           # gomobile 要求 x/mobile 在当前模块（go.mod）里，-modfile 副本它认不出。
+          # 移动端依赖版本以 android.mod 为准：先把它盖到 go.mod 上，
+          # 否则缺失的依赖会被自动拉成最新版（曾拉到编译不过的 gvisor）。
           # 这里只改 CI 检出副本的 go.mod，不提交回仓库。
+          cp android.mod go.mod
+          cp android.sum go.sum
           go get golang.org/x/mobile/bind@latest
           go get -tool golang.org/x/mobile/cmd/gobind@latest
           mkdir -p ios-app/Frameworks
           gomobile bind -target=ios -iosversion=15.0 \
             -o ios-app/Frameworks/Iosbridge.xcframework \
-            ./internal/iosbridge
+            ./iosbridge
 
       - name: 生成 Xcode 工程
         working-directory: ios-app
