@@ -1,6 +1,9 @@
-// Package androidengine 是 HomeLink 的安卓连接引擎：连接① WARP MASQUE
-// （usque CONNECT-IP）接管 TUN，连接②经 WARP 隧道链式拨家宽 OpenVPN
-// 并做 NAT 转发。真实实现仅在 Android 构建；桌面为同 API 桩。
+// Package androidengine 是 HomeLink 的移动连接引擎（安卓/iOS 共用，
+// 包名是历史原因）：连接① WARP MASQUE（usque CONNECT-IP）接管 TUN，
+// 连接②经 WARP 隧道链式拨家宽 OpenVPN 并做 NAT 转发。
+// 真实实现仅在 Android/iOS 构建；桌面为同 API 桩。
+// TUN 包收发经 PacketDevice 抽象：安卓是 VpnService 的 TUN fd，
+// iOS 是内存 channel（NEPacketTunnelFlow 喂包/取包）。
 package androidengine
 
 import (

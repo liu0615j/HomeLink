@@ -1,4 +1,4 @@
-//go:build !android
+//go:build !(android || ios)
 
 package androidengine
 
@@ -9,17 +9,25 @@ import (
 	"homelink/internal/model"
 )
 
-// Backend 是安卓引擎的桌面桩：API 与安卓实现一致，连接操作直接报错。
+// Backend 是移动引擎的桌面桩：API 与安卓/iOS 实现一致，连接操作直接报错。
 type Backend struct {
-	dataDir string
-	logf    func(string)
+	dataDir   string
+	logf      func(string)
+	packetDev PacketDevice
 }
 
 func New(dataDir string, logf func(string)) *Backend {
 	return &Backend{dataDir: dataDir, logf: logf}
 }
 
-var errNotAndroid = errors.New("安卓引擎仅在 Android 上可用")
+// NewWithPacketDevice 桌面桩版（iOS 桥接包在桌面编译/测试时用）。
+func NewWithPacketDevice(dataDir string, logf func(string), dev PacketDevice) *Backend {
+	b := New(dataDir, logf)
+	b.packetDev = dev
+	return b
+}
+
+var errNotAndroid = errors.New("移动引擎仅在 Android/iOS 上可用")
 
 func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, manualName string, progress func(pct int, phase string)) (string, int, string, error) {
 	return "", 0, "", errNotAndroid
@@ -37,11 +45,11 @@ func (b *Backend) FullTestEndpoints(ctx context.Context, acct model.WarpAccount,
 	rows := make([]model.EndpointResult, 0, len(eps)*2)
 	for _, e := range eps {
 		rows = append(rows, model.EndpointResult{
-			Name: model.EndpointName(e, "H3"), Note: "未测（非安卓环境）",
+			Name: model.EndpointName(e, "H3"), Note: "未测（非移动环境）",
 		})
 		if e.Port == 443 {
 			rows = append(rows, model.EndpointResult{
-				Name: model.EndpointName(e, "H2"), Note: "未测（非安卓环境）",
+				Name: model.EndpointName(e, "H2"), Note: "未测（非移动环境）",
 			})
 		}
 	}
