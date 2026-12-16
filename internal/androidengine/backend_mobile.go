@@ -89,6 +89,11 @@ type warpEngine struct {
 
 	home atomic.Pointer[homeChain]
 
+	// shared 是本引擎唯一的共享 WARP netstack（懒创建，见 sharedstack_mobile.go）；
+	// traceMu 串行化固定端口 53111 的出口探活，防并发串扰。
+	shared  *sharedStack
+	traceMu sync.Mutex
+
 	tcpPkts  atomic.Int64
 	udpPkts  atomic.Int64
 	dnsPkts  atomic.Int64
@@ -234,6 +239,7 @@ func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []m
 			acct: acct, acctV4: acctV4,
 			endpoint: name, proto: at.proto, delayMs: delay,
 		}
+		eng.shared = newSharedStack(acctV4, eng.writeTunnel)
 		b.mu.Lock()
 		b.warp = eng
 		b.mu.Unlock()
@@ -273,6 +279,14 @@ func (e *warpEngine) teardown() {
 	e.stopOnce.Do(func() {
 		e.backend.log("WARP 引擎停止，累计上行 %d 字节下行 %d 字节",
 			e.backend.upBytes.Load(), e.backend.downByte.Load())
+		// 先关共享栈断开全部共享连接（局域网共享/OpenVPN 传输/DNS），
+		// 家宽共享栈兜底同关（正常已由 StopHome/onPumpError 关过，幂等）。
+		if home := e.home.Load(); home != nil {
+			home.shared.close()
+		}
+		if e.shared != nil {
+			e.shared.close()
+		}
 		e.cancel()
 		if e.ipConn != nil {
 			e.ipConn.Close()
@@ -301,6 +315,7 @@ func (b *Backend) onPumpError(eng *warpEngine, err error) {
 	b.warpExit.Store("")
 	b.homeExit.Store("")
 	if home := eng.home.Swap(nil); home != nil {
+		home.shared.close()
 		home.cancel()
 		home.sess.Close()
 	}
@@ -375,7 +390,7 @@ func (b *Backend) pumpTunnelToTun(eng *warpEngine) {
 		if len(pkt) == 0 {
 			continue
 		}
-		if b.probeInject(pkt) {
+		if b.probeInject(eng, pkt) {
 			continue
 		}
 		b.dnsCache.storeFromPacket(pkt)
@@ -445,8 +460,7 @@ func (b *Backend) dnsPrefetchLoop(eng *warpEngine) {
 				if eng.ctx.Err() != nil {
 					return
 				}
-				port := uint16(53200 + b.seq.Add(1)%500)
-				resp, err := b.dnsQueryViaWarp(eng, qname, port, 0x4901, 5*time.Second)
+				resp, err := b.dnsQueryViaWarp(context.Background(), eng, qname, 0x4901, 5*time.Second)
 				if err == nil {
 					b.dnsCache.storeDNS(resp)
 				}

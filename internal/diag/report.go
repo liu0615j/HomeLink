@@ -32,7 +32,9 @@ type redactRule struct {
 var redactRules = []redactRule{
 	{regexp.MustCompile(`(?s)-----BEGIN [^-]*-----.*?-----END [^-]*-----`), "[PEM 已脱敏]"},
 	{regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`), "Bearer [已脱敏]"},
-	{regexp.MustCompile(`(?i)("(?:private_?key|secret|token|password|uuid)"\s*:\s*")[^"]*(")`), "${1}[已脱敏]${2}"},
+	{regexp.MustCompile(`(?i)("(?:private_?key|client_?secret|secret|token|id_?token|refresh_?token|access_?token|assertion|code_?verifier|password|uuid)"\s*:\s*")[^"]*(")`), "${1}[已脱敏]${2}"},
+	{regexp.MustCompile(`(?i)\b(?:id_token|refresh_token|access_token|client_secret|code_verifier)=[^&\s"']+`), "[已脱敏]"},
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`), "[JWT 已脱敏]"},
 	{regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@`), "${1}[已脱敏]@"},
 	{regexp.MustCompile(`(?i)([?&](?:token|key|secret|uuid|password)=)[^&\s"']+`), "${1}[已脱敏]"},
 	{regexp.MustCompile(`[A-Za-z0-9+/]{60,}={0,2}`), "[长串已脱敏]"},
@@ -98,7 +100,7 @@ func BuildReport(in ReportInput) string {
 			b.WriteString("（端点排名仅列前 10 条，共 " + itoa(in.RankTotal) + " 条）\n")
 		}
 	}
-	b.WriteString("\n[脱敏说明] 报告已删除账户密钥、订阅链接与控制密钥，并对疑似秘密做模式兜底脱敏；发送前请仍自行检查一遍。\n")
+	b.WriteString("\n[脱敏说明] 报告已删除账户密钥、谷歌登录 token、订阅链接与控制密钥，并对疑似秘密做模式兜底脱敏；发送前请仍自行检查一遍。\n")
 	return Redact(b.String(), in.Secrets)
 }
 

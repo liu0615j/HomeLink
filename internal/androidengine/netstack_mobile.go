@@ -28,9 +28,10 @@ import (
 	"homelink/internal/model"
 )
 
-// 本地端口约定：出口探活 53111；住宅拨号 53112+序号%2000；
-// DNS 预取 53200+序号%500；家宽内 DNS/测速/trace 53197/53198/53199；
-// 端点吞吐 53250（独立隧道不注册）。
+// 本地端口约定：共享栈连接（局域网共享拨号/住宅拨号/DNS）走端口池
+// 40000–49999（见 dial.go），每连接唯一；固定精确注册端口只剩
+// WARP 出口探活 53111、家宽内 DNS/测速/trace 53197/53198/53199；
+// 端点吞吐 53250（独立隧道不注册）。固定端口与池不重叠。
 const (
 	portTraceWarp  = 53111
 	portHomeDNS    = 53197
@@ -53,8 +54,10 @@ func (b *Backend) registerProbe(port uint16, ep *channel.Endpoint) func() {
 	}
 }
 
-// probeInject 泵的隧道→TUN 方向先调用：命中注册端口则注入 netstack。
-func (b *Backend) probeInject(pkt []byte) bool {
+// probeInject 泵的隧道→TUN 方向先调用：先查精确注册（trace 53111），
+// 再查本引擎共享栈端口池已分配端口，命中注入共享栈；其余放行写 TUN。
+// 只认已分配池端口，不偷 TUN 应用落在 40000–49999 的临时端口回包。
+func (b *Backend) probeInject(eng *warpEngine, pkt []byte) bool {
 	info, ok := parsePkt(pkt)
 	if !ok || !info.hasPorts {
 		return false
@@ -62,11 +65,17 @@ func (b *Backend) probeInject(pkt []byte) bool {
 	b.probeMu.Lock()
 	ep := b.probes[info.dstPort]
 	b.probeMu.Unlock()
-	if ep == nil {
+	sharedHit := eng != nil && eng.shared.ownsPort(info.dstPort)
+	switch classifyInbound(ep != nil, sharedHit) {
+	case inboundExact:
+		injectPacket(ep, pkt)
+		return true
+	case inboundShared:
+		eng.shared.inject(pkt)
+		return true
+	default:
 		return false
 	}
-	injectPacket(ep, pkt)
-	return true
 }
 
 func injectPacket(ep *channel.Endpoint, pkt []byte) {
@@ -145,7 +154,7 @@ func (s *stackSession) dialUDP(localPort uint16, remote netip.AddrPort) (net.Con
 	return gonet.DialUDP(s.st, &local, &rem, ipv4.ProtocolNumber)
 }
 
-// dialConn 包装 netstack 连接，Close 时注销分流并拆栈（只拆一次）。
+// dialConn 包装共享栈连接，Close 时归还端口池本地端口（只归还一次，不拆栈）。
 type dialConn struct {
 	net.Conn
 	cleanup func()
@@ -158,8 +167,24 @@ func (c *dialConn) Close() error {
 	return err
 }
 
+// CloseWrite/CloseRead 转发半关闭，不归还端口（连接未全关）。
+func (c *dialConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errors.New("连接不支持半关闭")
+}
+
+func (c *dialConn) CloseRead() error {
+	if cr, ok := c.Conn.(interface{ CloseRead() error }); ok {
+		return cr.CloseRead()
+	}
+	return errors.New("连接不支持半关闭")
+}
+
 // warpDial 经 WARP 隧道拨号（TCP/UDP），供 OpenVPN 传输层注入。
-// 目标必须是 IPv4 字面量。
+// 目标必须是 IPv4 字面量。走引擎共享栈 + 端口池唯一本地端口，
+// 连接 Close 只归还端口、不拆栈（旧实现每连接新建一栈）。
 func (b *Backend) warpDial(ctx context.Context, eng *warpEngine, network, addr string) (net.Conn, error) {
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -170,40 +195,25 @@ func (b *Backend) warpDial(ctx context.Context, eng *warpEngine, network, addr s
 		return nil, fmt.Errorf("经隧道拨号目标必须是 IPv4 字面量: %s", addr)
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		return nil, err
-	}
-	localPort := uint16(53112 + b.seq.Add(1)%2000)
-	sess, err := newStackSession(eng.acctV4, eng.writeTunnel)
-	if err != nil {
-		return nil, err
-	}
-	unregister := b.registerProbe(localPort, sess.ep)
-	cleanup := func() {
-		unregister()
-		sess.close()
+	if err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("经隧道拨号端口无效: %s", addr)
 	}
 	remote := netip.AddrPortFrom(ip, uint16(port))
-	var conn net.Conn
 	if strings.HasPrefix(network, "udp") {
-		conn, err = sess.dialUDP(localPort, remote)
-	} else {
-		conn, err = sess.dialTCP(ctx, localPort, remote)
+		return eng.shared.dialUDP(remote)
 	}
-	if err != nil {
-		cleanup()
-		return nil, err
-	}
-	return &dialConn{Conn: conn, cleanup: cleanup}, nil
+	return eng.shared.dialTCP(ctx, remote)
 }
 
-// traceViaWarp 经 WARP 隧道实测出口 IP（本地端口 53111）。
+// traceViaWarp 经 WARP 隧道实测出口 IP：共享栈 + 精确注册端口 53111
+// （与池端口不重叠）；串行执行防固定端口并发串扰。
 func (b *Backend) traceViaWarp(eng *warpEngine) (string, error) {
-	sess, err := newStackSession(eng.acctV4, eng.writeTunnel)
+	eng.traceMu.Lock()
+	defer eng.traceMu.Unlock()
+	sess, err := eng.shared.session()
 	if err != nil {
 		return "", err
 	}
-	defer sess.close()
 	unregister := b.registerProbe(portTraceWarp, sess.ep)
 	defer unregister()
 	return traceOverStack(sess, portTraceWarp, 8*time.Second)
@@ -248,7 +258,8 @@ func traceOverStack(sess *stackSession, localPort uint16, timeout time.Duration)
 	return "", errors.New("trace 响应里没有 ip 字段")
 }
 
-// dnsQueryOverStack 在 netstack 上向 1.1.1.1 发 DNS A 查询并等应答。
+// dnsQueryOverStack 在 netstack 上向 1.1.1.1 发 DNS A 查询并等应答
+// （家宽固定精确端口 53197 路径用）。
 func dnsQueryOverStack(sess *stackSession, localPort uint16, qname string, id uint16, timeout time.Duration) ([]byte, error) {
 	remote := netip.AddrPortFrom(netip.MustParseAddr("1.1.1.1"), 53)
 	conn, err := sess.dialUDP(localPort, remote)
@@ -256,40 +267,68 @@ func dnsQueryOverStack(sess *stackSession, localPort uint16, qname string, id ui
 		return nil, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+	return dnsQueryConn(context.Background(), conn, qname, id, timeout)
+}
+
+// dnsQueryConn 在已拨 UDP 连接上发 DNS A 查询并等应答；
+// ctx 取消时关连接打断等待，截止时间取 timeout 与 ctx 较早者。
+func dnsQueryConn(ctx context.Context, conn net.Conn, qname string, id uint16, timeout time.Duration) ([]byte, error) {
+	deadline := time.Now().Add(timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = conn.SetDeadline(deadline)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+		case <-done:
+		}
+	}()
 	if _, err := conn.Write(buildDNSQuery(id, qname)); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	buf := make([]byte, 2048)
 	n, err := conn.Read(buf)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	return buf[:n], nil
 }
 
-// dnsQueryViaWarp 经 WARP 隧道查 DNS（预取/解析共用）。
-func (b *Backend) dnsQueryViaWarp(eng *warpEngine, qname string, localPort, id uint16, timeout time.Duration) ([]byte, error) {
-	sess, err := newStackSession(eng.acctV4, eng.writeTunnel)
+// dnsQueryViaWarp 经 WARP 隧道查 DNS（预取/解析共用）：
+// 共享栈 + 端口池唯一本地端口，并发查询互不串扰。
+func (b *Backend) dnsQueryViaWarp(ctx context.Context, eng *warpEngine, qname string, id uint16, timeout time.Duration) ([]byte, error) {
+	remote := netip.AddrPortFrom(netip.MustParseAddr("1.1.1.1"), 53)
+	conn, err := eng.shared.dialUDP(remote)
 	if err != nil {
 		return nil, err
 	}
-	defer sess.close()
-	unregister := b.registerProbe(localPort, sess.ep)
-	defer unregister()
-	return dnsQueryOverStack(sess, localPort, qname, id, timeout)
+	defer conn.Close()
+	return dnsQueryConn(ctx, conn, qname, id, timeout)
 }
 
 // resolveViaWarp 经隧道 DNS 解析域名 A 记录并缓存。
 func (b *Backend) resolveViaWarp(eng *warpEngine, qname string) (netip.Addr, error) {
+	return b.resolveViaWarpCtx(context.Background(), eng, qname)
+}
+
+func (b *Backend) resolveViaWarpCtx(ctx context.Context, eng *warpEngine, qname string) (netip.Addr, error) {
 	b.resolveMu.Lock()
 	if ip, ok := b.resolveMap[qname]; ok {
 		b.resolveMu.Unlock()
 		return ip, nil
 	}
 	b.resolveMu.Unlock()
-	port := uint16(53200 + b.seq.Add(1)%500)
-	resp, err := b.dnsQueryViaWarp(eng, qname, port, 0x4902, 5*time.Second)
+	resp, err := b.dnsQueryViaWarp(ctx, eng, qname, 0x4902, 5*time.Second)
 	if err != nil {
 		return netip.Addr{}, err
 	}

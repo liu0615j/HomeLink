@@ -92,8 +92,101 @@ public class MainActivity extends Activity {
             requestPermissions(
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
+        handleOAuthIntent(getIntent());
         startFlow();
         startVpnPoller();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOAuthIntent(intent);
+    }
+
+    /**
+     * 谷歌登录回跳：只把 code/state 交给本机 Go 引擎换 token，
+     * Java 壳不保存、不记录授权码。面板服务可能还没起来，后台重试几次。
+     */
+    private void handleOAuthIntent(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri data = intent.getData();
+        if (!"com.liu0615j.homelink".equals(data.getScheme())
+                || !"/oauth2redirect".equals(data.getPath())) {
+            return;
+        }
+        final String code = data.getQueryParameter("code");
+        final String state = data.getQueryParameter("state");
+        final String error = data.getQueryParameter("error");
+        // 清掉 Intent 里的授权码，避免 Activity 重建时重复提交。
+        intent.setData(null);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String body = "{\"code\":" + jsonString(code)
+                        + ",\"state\":" + jsonString(state)
+                        + ",\"error\":" + jsonString(error) + "}";
+                for (int i = 0; i < 40; i++) {
+                    if (postPanelJson("/api/guardian/auth/callback", body)) {
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(MainActivity.this,
+                                        "谷歌登录已返回家链，正在确认账号状态",
+                                        Toast.LENGTH_LONG).show();
+                                if (webView != null) webView.reload();
+                            }
+                        });
+                        return;
+                    }
+                    try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                }
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(MainActivity.this,
+                                "谷歌登录回跳没送到家链，请重新点登录",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "homelink-oauth-callback").start();
+    }
+
+    private boolean postPanelJson(String path, String body) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(PanelService.PANEL_URL + path).openConnection();
+            conn.setConnectTimeout(1000);
+            conn.setReadTimeout(30000);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setDoOutput(true);
+            OutputStream out = conn.getOutputStream();
+            out.write(body.getBytes("UTF-8"));
+            out.close();
+            return conn.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String jsonString(String value) {
+        if (value == null) return "null";
+        StringBuilder out = new StringBuilder("\"");
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"': out.append("\\\""); break;
+                case '\\': out.append("\\\\"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                case '\t': out.append("\\t"); break;
+                default:
+                    if (c < 0x20) out.append(String.format("\\u%04x", (int) c));
+                    else out.append(c);
+            }
+        }
+        return out.append('"').toString();
     }
 
     @Override
@@ -596,6 +689,28 @@ public class MainActivity extends Activity {
         public void shareBugReport(final String text) {
             ui.post(new Runnable() {
                 @Override public void run() { saveAndShareBug(text == null ? "" : text); }
+            });
+        }
+
+        /** 谷歌登录必须在系统浏览器/Custom Tab 打开，不能在 WebView 里登。 */
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    if (url == null || !url.startsWith("https://accounts.google.com/")) {
+                        Toast.makeText(MainActivity.this,
+                                "登录地址无效，请重新点谷歌登录", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this,
+                                "没有可用的浏览器打开谷歌登录", Toast.LENGTH_LONG).show();
+                    }
+                }
             });
         }
 

@@ -64,8 +64,8 @@ func stripPrefix(s string) string {
 
 // RegisterAccount 注册一个 WARP 账户并设为当前（阻塞，Swift 侧放后台队列）。
 // 这是给本机生成 WARP 密钥，不是注册发布者的账号；免费、不用邮箱。
-// 返回空串 = 成功。未激活也可以注册（与 Windows/安卓一致），
-// 但注册后不自动连接，连接仍需先激活。
+// 返回空串 = 成功。未登录也可以注册（与 Windows/安卓一致），
+// 但注册后不自动连接，连接仍需谷歌登录并被同意。
 func RegisterAccount() string {
 	if err := g.requireConfigured(); err != nil {
 		return err.Error()
@@ -93,15 +93,16 @@ func RegisterAccount() string {
 // Swift 侧必须放后台队列调用）。homeCC 为空只连 WARP；
 // 非空（如 "JP"）在 WARP 通后再链家宽，家宽失败只摘家宽、
 // WARP 保持连通并返回家宽错误原因。
-// 返回空串 = 全部连通。未激活/停用/过期直接拒绝（引擎层门禁）。
+// 返回空串 = 全部连通。未登录/待同意/被停用/到期直接拒绝（引擎层门禁）。
 func StartConnection(homeCC string) string {
 	if err := g.requireConfigured(); err != nil {
 		return err.Error()
 	}
-	if err := g.activationError(); err != nil {
+	if err := g.authError(); err != nil {
+		phase := g.authPhase()
 		g.mu.Lock()
 		g.lastError = err.Error()
-		g.phase = "未注册激活"
+		g.phase = phase
 		g.mu.Unlock()
 		return err.Error()
 	}
@@ -211,8 +212,8 @@ func (c *core) startWarp(ctx context.Context, gen uint64) error {
 	if err != nil {
 		return err
 	}
-	if aerr := c.activationError(); aerr != nil {
-		c.enforceActivation() // 连接途中被停用：拆隧道
+	if aerr := c.authError(); aerr != nil {
+		c.enforceAuth() // 连接途中被停用：拆隧道
 		return aerr
 	}
 	c.mu.Lock()
@@ -225,6 +226,7 @@ func (c *core) startWarp(ctx context.Context, gen uint64) error {
 	}
 	c.mu.Unlock()
 	warp.SaveLastGood(dir, name, delay)
+	c.syncLanShareServer()
 	return nil
 }
 
@@ -257,8 +259,8 @@ func (c *core) startHome(ctx context.Context, gen uint64, cc string) error {
 		if err != nil {
 			return err
 		}
-		if aerr := c.activationError(); aerr != nil {
-			c.enforceActivation()
+		if aerr := c.authError(); aerr != nil {
+			c.enforceAuth()
 			return aerr
 		}
 		c.mu.Lock()
@@ -298,6 +300,7 @@ func (c *core) startHome(ctx context.Context, gen uint64, cc string) error {
 
 // StopConnection 断开全部连接（家宽 + WARP），任意状态可调、幂等。
 func StopConnection() {
+	g.stopLanShareServer()
 	g.mu.Lock()
 	g.generation++ // 作废正在进行的连接流程
 	cancel := g.cancel
@@ -383,10 +386,8 @@ func StatusJSON() string {
 		s["warpExitIP"], s["homeExitIP"] = "", ""
 		s["vpnOn"] = false
 	}
-	ok, name, reason := g.activationStatus()
-	s["activation"] = map[string]any{
-		"activated": ok, "name": name, "reason": reason,
-	}
+	s["auth"] = g.authState()
+	s["lanShare"] = g.lanShareStatus()
 	data, _ := json.Marshal(s)
 	return string(data)
 }

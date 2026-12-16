@@ -19,7 +19,7 @@ enum SharedConfig {
     ]
 
     /// App Group 共享容器下的 Go 数据目录（link/）。
-    /// 激活码、WARP 账户、停用名单缓存都在这里，主 App 与扩展共用。
+    /// 登录会话、WARP 账户、代理共享开关都在这里，主 App 与扩展共用。
     static func dataDirPath() -> String {
         let fm = FileManager.default
         if let container = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {

@@ -29,7 +29,7 @@ jobs:
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $v = $env:GITHUB_REF -replace "refs/tags/", ""
           } else {
-            $v = "v9"
+            $v = "v10"
           }
           "version=$v" >> $env:GITHUB_OUTPUT
 
@@ -51,8 +51,13 @@ jobs:
         shell: pwsh
         env:
           CGO_ENABLED: "0"
+          HOMELINK_WINDOWS_GOOGLE_CLIENT_SECRET: ${{ secrets.HOMELINK_WINDOWS_GOOGLE_CLIENT_SECRET }}
         run: |
-          go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
+          if (-not $env:HOMELINK_WINDOWS_GOOGLE_CLIENT_SECRET) {
+            throw "缺少 HOMELINK_WINDOWS_GOOGLE_CLIENT_SECRET Secret，Windows 谷歌登录无法完成，停止构建"
+          }
+          $ldflags = "-s -w -H windowsgui -X homelink/internal/auth.WindowsClientSecret=$env:HOMELINK_WINDOWS_GOOGLE_CLIENT_SECRET"
+          go build -trimpath -ldflags $ldflags -o "家链.exe" ./cmd/homelink
 
       - name: 打包 zip
         shell: pwsh
@@ -99,61 +104,77 @@ jobs:
     name: Android APK
     runs-on: ubuntu-latest
     steps:
+      - name: 检查安卓固定签名配置（未配置则跳过 CI 构建，APK 由本地固定签名构建后上传，绝不用临时 debug 钥匙）
+        id: signingcheck
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          HOMELINK_ANDROID_GOOGLE_CLIENT_ID: ${{ secrets.HOMELINK_ANDROID_GOOGLE_CLIENT_ID }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_PASS" ] && [ -n "$HOMELINK_ANDROID_GOOGLE_CLIENT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::安卓固定签名 Secret 未配置，跳过 CI APK 构建；正式 APK 由本地固定签名构建后上传到 Release。"
+          fi
+
       - name: 拉取代码
+        if: steps.signingcheck.outputs.ready == 'true'
         uses: actions/checkout@v4
 
       - name: 安装 Go（版本须与 android.mod 一致，安卓依赖要求 Go >= 1.25.5）
+        if: steps.signingcheck.outputs.ready == 'true'
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
 
       - name: 安装 JDK 17
+        if: steps.signingcheck.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: 准备 Android SDK build-tools
+        if: steps.signingcheck.outputs.ready == 'true'
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           echo "SDK: $SDK_ROOT"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: 准备签名钥匙（有 Secret 用正式钥匙，没有就生成 debug 钥匙）
+      - name: 准备签名钥匙（必须用固定正式钥匙，缺 Secret 直接失败，不再生成 debug 钥匙）
+        if: steps.signingcheck.outputs.ready == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HOMELINK_ANDROID_GOOGLE_CLIENT_ID: ${{ secrets.HOMELINK_ANDROID_GOOGLE_CLIENT_ID }}
         run: |
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEY_PASS HOMELINK_ANDROID_GOOGLE_CLIENT_ID; do
+            if [ -z "${!v}" ]; then
+              echo "缺少 $v Secret，安卓固定签名/谷歌登录未配置，停止构建（不再用临时 debug 钥匙）"
+              exit 1
+            fi
+          done
           mkdir -p "$RUNNER_TEMP/signing"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
-            {
-              echo "KEYSTORE_FILE=$RUNNER_TEMP/signing/release.keystore"
-              echo "KEYSTORE_PASS=$ANDROID_KEYSTORE_PASS"
-              echo "KEY_PASS=$ANDROID_KEY_PASS"
-              echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-homelink}"
-            } >> "$GITHUB_ENV"
-          else
-            keytool -genkeypair -v \
-              -keystore "$RUNNER_TEMP/signing/debug.keystore" \
-              -storepass android -keypass android \
-              -alias homelink -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=HomeLink Debug, O=HomeLink, C=CN"
-            {
-              echo "KEYSTORE_FILE=$RUNNER_TEMP/signing/debug.keystore"
-              echo "KEYSTORE_PASS=android"
-              echo "KEY_PASS=android"
-              echo "KEY_ALIAS=homelink"
-            } >> "$GITHUB_ENV"
-          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+          {
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/signing/release.keystore"
+            echo "KEYSTORE_PASS=$ANDROID_KEYSTORE_PASS"
+            echo "KEY_PASS=$ANDROID_KEY_PASS"
+            echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-homelink}"
+            echo "ANDROID_GOOGLE_CLIENT_ID=$HOMELINK_ANDROID_GOOGLE_CLIENT_ID"
+          } >> "$GITHUB_ENV"
 
       - name: 构建 APK
+        if: steps.signingcheck.outputs.ready == 'true'
         run: bash android-app/build.sh
 
       - name: 上传产物
+        if: steps.signingcheck.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: HomeLink-Android
@@ -161,7 +182,7 @@ jobs:
           if-no-files-found: error
 
       - name: 挂到 Release（仅标签构建）
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.signingcheck.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.ref_name }}" android-app/build/HomeLink-Android-*.apk --clobber

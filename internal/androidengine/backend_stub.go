@@ -5,6 +5,7 @@ package androidengine
 import (
 	"context"
 	"errors"
+	"net"
 
 	"homelink/internal/model"
 )
@@ -40,6 +41,11 @@ func (b *Backend) StartHome(ctx context.Context, cc string, candidates []model.N
 }
 
 func (b *Backend) StopHome() {}
+
+// DialContext 桌面桩：局域网代理共享拨号仅移动引擎可用。
+func (b *Backend) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	return nil, errNotAndroid
+}
 
 func (b *Backend) FullTestEndpoints(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, progress func(done, total int, rows []model.EndpointResult)) []model.EndpointResult {
 	rows := make([]model.EndpointResult, 0, len(eps)*2)

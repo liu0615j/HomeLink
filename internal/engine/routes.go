@@ -58,27 +58,82 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc(g+"/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.statusData())
 	})
-	mux.HandleFunc(g+"/activation", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(g+"/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
+		url, err := a.beginAuthLogin()
+		if err != nil {
+			errJSON(w, err)
+			return
+		}
+		if a.android == nil {
+			platform.OpenBrowser(url)
+			writeJSON(w, map[string]any{"ok": true,
+				"note": "已打开系统浏览器，请在谷歌页面登录；登完回到家链即可"})
+			return
+		}
+		// 安卓：面板经 Java 桥在系统浏览器打开，回跳走自定义 scheme。
+		writeJSON(w, map[string]any{"ok": true, "authUrl": url,
+			"note": "请在打开的谷歌页面登录；登完会自动回到家链"})
+	})
+	mux.HandleFunc(g+"/auth/callback", func(w http.ResponseWriter, r *http.Request) {
 		if !postOnly(w, r) {
 			return
 		}
 		var body struct {
-			Code string `json:"code"`
+			Code  string `json:"code"`
+			State string `json:"state"`
+			Error string `json:"error"`
 		}
 		if err := readJSONBody(r, 16<<10, &body); err != nil {
 			errJSON(w, errors.New("请求体不是有效 JSON"))
 			return
 		}
-		payload, err := a.saveActivation(body.Code)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		st, err := a.completeAuthLogin(ctx, body.Code, body.State, body.Error)
 		if err != nil {
 			errJSON(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"ok": true, "name": payload.Name,
-			"note": "注册激活成功：" + payload.Name})
+		writeJSON(w, map[string]any{"ok": true, "auth": st})
+	})
+	mux.HandleFunc(g+"/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
+		if err := a.logoutAuth(); err != nil {
+			errJSON(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "note": "已退出谷歌登录", "auth": a.authState()})
+	})
+	mux.HandleFunc(g+"/auth/check", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), authCheckTimeout)
+		defer cancel()
+		st := a.checkAuthNow(ctx)
+		writeJSON(w, map[string]any{"ok": true, "auth": st})
+	})
+	mux.HandleFunc(g+"/lanshare", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := readJSONBody(r, 16<<10, &body); err != nil {
+			errJSON(w, errors.New("请求体不是有效 JSON"))
+			return
+		}
+		note := a.setLanShare(body.On)
+		writeJSON(w, map[string]any{"ok": true, "note": note, "lanShare": a.lanShareStatus()})
 	})
 	mux.HandleFunc(g+"/warp/start", func(w http.ResponseWriter, r *http.Request) {
-		if postOnly(w, r) && a.requireActivation(w) {
+		if postOnly(w, r) && a.requireAuth(w) {
 			a.submitConnectOp(connectOp{kind: "warp"})
 			writeJSON(w, map[string]any{"ok": true})
 		}
@@ -90,7 +145,7 @@ func (a *App) routes(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc(g+"/home/start", func(w http.ResponseWriter, r *http.Request) {
-		if !postOnly(w, r) || !a.requireActivation(w) {
+		if !postOnly(w, r) || !a.requireAuth(w) {
 			return
 		}
 		cc := strings.ToUpper(r.URL.Query().Get("cc"))
@@ -112,7 +167,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	// 旧接口兼容
 	mux.HandleFunc(g+"/start", func(w http.ResponseWriter, r *http.Request) {
-		if !postOnly(w, r) || !a.requireActivation(w) {
+		if !postOnly(w, r) || !a.requireAuth(w) {
 			return
 		}
 		cc := strings.ToUpper(r.URL.Query().Get("cc"))
@@ -328,11 +383,11 @@ func (a *App) accountRoutes(mux *http.ServeMux, g string) {
 		a.mu.Unlock()
 		verifying := false
 		note := "注册成功"
-		if idle && a.activationError() == nil {
+		if idle && a.authError() == nil {
 			a.submitConnectOp(connectOp{kind: "warp"})
 			verifying = true
 		} else if idle {
-			note = "注册成功；尚未注册激活，输入激活码后才能连接"
+			note = "注册成功；还没登录谷歌账号或账号还没被同意，登录并同意后才能连接"
 		}
 		writeJSON(w, map[string]any{"ok": true, "name": name, "note": note, "verifying": verifying})
 	})
@@ -526,7 +581,7 @@ func (a *App) diagRoutes(mux *http.ServeMux, g string) {
 		_ = readJSONBody(r, 16<<10, &body)
 		if !body.Confirm {
 			writeJSON(w, map[string]any{"ok": false, "error": "需要确认",
-				"consequence": "重置将删除全部账户密钥、设置与本机激活状态（保留内核与端点缓存），重置后需重新输入激活码；无备份不可恢复"})
+				"consequence": "重置将删除全部账户密钥、设置与本机谷歌登录状态（保留内核与端点缓存），重置后需重新登录；无备份不可恢复"})
 			return
 		}
 		a.forceStopAll()
@@ -547,7 +602,7 @@ func (a *App) diagRoutes(mux *http.ServeMux, g string) {
 		_ = readJSONBody(r, 16<<10, &body)
 		if !body.Confirm {
 			writeJSON(w, map[string]any{"ok": false, "error": "需要确认",
-				"consequence": "卸载将删除全部数据（含内核、缓存与本机激活状态）并退出程序，程序文件本身需手动删除"})
+				"consequence": "卸载将删除全部数据（含内核、缓存与本机谷歌登录状态）并退出程序，程序文件本身需手动删除"})
 			return
 		}
 		a.forceStopAll()
@@ -589,7 +644,7 @@ func (a *App) resetMemoryState() {
 	a.cfgAcct, a.cfgEps, a.cfgAlt, a.cfgHome, a.cfgHomeCC = nil, nil, nil, nil, ""
 	a.masqueNames, a.altNames, a.homeNames, a.homeIPBy = nil, nil, nil, nil
 	a.mu.Unlock()
-	a.clearActivationState()
+	a.clearAuthState()
 	a.accts, _ = warp.OpenAccountStore(a.dir)
 }
 
@@ -628,13 +683,8 @@ func (a *App) knownSecrets() []string {
 	a.mu.Lock()
 	secrets = append(secrets, a.subscription)
 	a.mu.Unlock()
-	if data, err := os.ReadFile(filepath.Join(a.dir, activationFile)); err == nil {
-		var saved struct {
-			Code string `json:"code"`
-		}
-		if json.Unmarshal(data, &saved) == nil && saved.Code != "" {
-			secrets = append(secrets, saved.Code)
-		}
+	if a.authMgr != nil {
+		secrets = append(secrets, a.authMgr.Secrets()...)
 	}
 	if s := a.kernel.Secret(); s != "" {
 		secrets = append(secrets, s)

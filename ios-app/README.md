@@ -3,9 +3,9 @@
 2026-12-16 tai 决定开始做苹果手机版，并决定先不花钱开通 Apple Developer
 账号（有赞助再开通），先把不用签名的代码全部做完。本文记录已完成项、
 验证结果与剩余清单。**未签名、未装真机前不要当作成品。**
-注：tai 已决定下一版改谷歌账号登录（只有他同意的邮箱能用、
-带后台），当前 iOS 代码仍是激活码门禁，改造时须与
-Windows/安卓同步替换并重跑未签名编译。
+注：v10 已按 tai 定案改谷歌账号登录（只有他同意的邮箱能用、
+带后台）并加代理共享，iOS 代码已同步替换；改动后尚未重跑
+macOS 未签名编译（run #6 是旧激活版结果），上传后须重跑。
 
 ## 已完成（2026-12-16，代码已上传 GitHub）
 
@@ -24,39 +24,50 @@ Windows/安卓同步替换并重跑未签名编译。
 
 ### 2. Go 桥接层 `iosbridge`
 - gomobile 友好 API（只用 string/bool/[]byte/接口回调，失败返回
-  中文原因字符串）：`Configure`（App Group 数据目录）、`Activate`、
-  `IsActivated`、`ActivationStatusJSON`、`RegisterAccount`、
-  `HasAccount`、`AccountV4`、`StartConnection(homeCC)`、
-  `StopConnection`、`StopHome`、`StatusJSON`、`InjectPacket`、
-  包/事件回调接口、`Version`。
-- 激活门禁与 Windows/安卓一致：同一数据目录与文件格式
-  （`activation.json` 0600、`revoked-cache.json`）、同一停用检查
-  （启动先拉一次、之后每 2 分钟、8 秒超时、验签不过忽略、拉不到
-  用缓存/放行）、未激活/停用/过期拒绝连接、运行中被停用立即断开。
-  实现与 `engine/activation.go` 镜像，改一边必须同步另一边。
+  中文原因字符串）：`Configure`/`ConfigureExtension`（App Group
+  数据目录，主 App 可写/扩展只读）、`BeginGoogleLogin`、
+  `CompleteGoogleLogin`、`CheckAuth`、`LogoutAuth`、`IsAllowed`、
+  `AuthStatusJSON`、`SetLanShare`、`LanShareStatusJSON`、
+  `RegisterAccount`、`HasAccount`、`AccountV4`、
+  `StartConnection(homeCC)`、`StopConnection`、`StopHome`、
+  `StatusJSON`、`InjectPacket`、包/事件回调接口、`Version`。
+- 谷歌登录门禁与 Windows/安卓一致（`internal/auth`）：主 App 登录、
+  会话文件 `auth-session.json`（0600）放 App Group 共享目录；
+  扩展只读同一文件（只读 Manager，Check 结果只留内存、不落盘、
+  不做 OAuth），启动先复查、之后每 2 分钟复查后台，
+  未登录/待同意/被停用/订阅到期拒绝连接，运行中被停用立即断开；
+  后台不可达时凭 7 天断言离线放行，断言过期阻止新连接不误报停用。
+- 代理共享：开关存共享目录 `lanshare.txt`，监听只能在
+  PacketTunnel 扩展内起（连接成功后按开关启动、断开/被停用关闭），
+  `internal/lanshare` HTTP CONNECT+SOCKS5 单端口、只允许私有网段、
+  不用密码、并发上限 16（扩展内存约 50MB）。
 - 连接编排与安卓一致：先 WARP 后家宽、家宽失败只摘家宽保 WARP、
   兜底换国家（JP/US/KR/GB/DE）、90 秒总预算。
 - Go 内存上限：`debug.SetMemoryLimit(40MB)` + `SetGCPercent(50)`，
   适配 PacketTunnel 扩展约 50MB 上限。
 - 主 App 与扩展两个进程各一份状态，靠 App Group 共享容器互通；
-  连接只在扩展进程跑，主 App 只做激活/注册/状态。
+  连接只在扩展进程跑，主 App 做谷歌登录/注册/状态。
 
 ### 3. Swift 主 App（`HomeLink/` + `Shared/`）
 - 白底黑字列表式界面，四个栏目：首页（连接开关、状态/进度/前置/
-  家宽、连接方式、注册激活入口）、家宽（开关+国家）、账号
-  （注册激活、WARP 账户注册）、设置（版本/隐私说明）。
+  家宽、连接方式、谷歌账号状态）、家宽（开关+国家）、账号
+  （谷歌登录/退出、WARP 账户注册）、设置（代理共享开关与地址、
+  版本/隐私说明）。
 - `TunnelManager`：`NETunnelProviderManager` 加载/保存/启停、
-  `NEVPNStatusDidChange` 状态观察、未激活点连接先弹激活、
+  `NEVPNStatusDidChange` 状态观察、未登录/待同意点连接先弹登录、
   无账户先引导注册；扩展进程状态经 App Group 共享 defaults
   轮询显示（阶段/错误/前置/家宽）。
-- 激活码在主 App 输入，经 Go 桥接本机验签后存 App Group 容器，
-  扩展进程独立复核（界面状态不作数）。
+- 谷歌登录在主 App 用 `ASWebAuthenticationSession` + PKCE
+  （iOS client ID、reversed client ID scheme 回跳，Info.plist 已登记
+  `GIDClientID`/URL scheme/`NSLocalNetworkUsageDescription`），
+  回调 URL 交 Go 校验 state 并换 token；会话存 App Group 容器，
+  扩展进程只读复核（界面状态不作数）。
 - 所有 gomobile 调用集中在 `Shared/GoBridge.swift`，命名已按
   macOS CI 实际生成结果核对（接口协议在 Swift 侧带 `Protocol`
   后缀，如 `IosbridgePacketHandlerProtocol`）。
 
 ### 4. PacketTunnel 扩展（`PacketTunnel/`）
-- `startTunnel`：读 App Group 数据目录 → 激活门禁（未激活直接
+- `startTunnel`：读 App Group 数据目录 → 谷歌登录门禁（未放行直接
   报错拒绝）→ 无账户报错 → 后台启动 Go 核心（先连通隧道）→
   `setTunnelNetworkSettings` 接管 → 开始泵包 → 回调系统。
 - 隧道参数与安卓版一致：WARP 账户分配 IPv4/32、IPv4 默认路由、
@@ -86,13 +97,13 @@ Windows/安卓同步替换并重跑未签名编译。
 
 ## 验证结果（2026-12-16 本机 Linux 实际运行）
 - `gofmt -l .` 干净。
-- `go test ./...` 全过（含新增 iosbridge 激活门禁 4 个测试：
-  未激活拒绝连接、有效码激活+落盘 0600+重读、过期/篡改拒绝、
-  停用名单拉到后拒绝连接；androidengine 内存包设备 3 个测试：
-  读写、队列满丢包、Close 唤醒）。
+- v10 本地验证见仓库根 README 与交付报告（auth/lanshare/engine/
+  iosbridge 单测、race、三端交叉编译）；Swift 本机无法编译，
+  只做静态核对，改动后未重跑 macOS CI。
+- 此前（激活版）`go test ./...` 全过、race 与交叉编译通过。
 - `go test -race` iosbridge/androidengine/nodes 全过。
 - `GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build -modfile=android.mod`
-  核心包（activation/model/ovpnclient/warp/nodes/androidengine）
+  核心包（auth/lanshare/model/ovpnclient/warp/nodes/androidengine）
   + `iosbridge` 通过。
 - 回归：`GOOS=android GOARCH=arm64` 构建 `cmd/homelink` 通过；
   `GOOS=windows GOARCH=amd64` 构建 `cmd/homelink` 通过；
@@ -100,17 +111,20 @@ Windows/安卓同步替换并重跑未签名编译。
   cgo 外部链接限制跑不了，以 ios 交叉编译通过为准）。
 - `project.yml`/`ios.yml` YAML 解析通过；Info.plist/entitlements
   plist 解析通过；`build-ios.sh` 语法检查通过。
-- grep 确认新代码无原作者名字/原项目名/私钥/激活码全文。
+- grep 确认新代码无原作者名字/原项目名/私钥/管理员邮箱硬编码。
 - **macOS CI 未签名编译已通过**：run #6
   （https://github.com/liu0615j/HomeLink/actions/runs/49736557568，
   基于 main@76b7594）gomobile bind、XcodeGen 工程生成、
   xcodebuild 未签名编译（主 App + PacketTunnel 扩展）全部成功。
   此前 run #1–#5 依次卡在 macos-14 runner 退役、x/mobile 依赖
   探针、internal 包 import、Swift 协议命名，均已修复。
+  **注意：run #6 是旧激活版代码；v10 谷歌登录/代理共享改动后
+  尚未重跑，上传后须手动触发 ios workflow 重跑未签名编译。**
 
 ## 没验证的（不要当成已验证）
-- 真机一切未测：隧道建立、变绿上网、关开关本地有网、家宽出口、
-  被停用断开、扩展内存是否超 50MB、包泵吞吐（当前逐包
+- 真机一切未测：谷歌登录回跳、待同意/停用断开、代理共享监听与
+  本地网络权限、隧道建立、变绿上网、关开关本地有网、家宽出口、
+  扩展内存是否超 50MB、包泵吞吐（当前逐包
   writePackets，未做批量合并）、`startTunnel` 最长约 90 秒才
   回调系统是否被系统看门狗杀掉。
 - App 图标未做（TestFlight/App Store 需要 1024 图标资产）。
@@ -125,9 +139,9 @@ Windows/安卓同步替换并重跑未签名编译。
 3. ~~手动触发 `.github/workflows/ios.yml` 跑通未签名编译~~
    已完成（run #6 成功，见上）。改动 iOS 代码后需重跑。
 4. 接签名步骤（workflow 注释已列 Secrets 名单），archive 出包，
-   先装 tai 自己 iPhone 真机验证：激活 → 注册账户 → 变绿上网 →
+   先装 tai 自己 iPhone 真机验证：谷歌登录 → 后台同意 → 注册账户 → 变绿上网 → 代理共享 →
    家宽出口 → 关开关本地有网 → 停用断开。
-5. 真机通过后补 App 图标，走 TestFlight 给别人装（激活码仍由
-   tai 发放，一人一码）。注意 App Store 上架 VPN 类 App 另有
+5. 真机通过后补 App 图标，走 TestFlight 给别人装（谷歌邮箱由
+   tai 在后台同意/停用）。注意 App Store 上架 VPN 类 App 另有
    审核要求（如公司账号、隐私政策），TestFlight 分发不受此限
    的部分需届时再核对。

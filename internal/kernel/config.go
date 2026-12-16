@@ -46,6 +46,10 @@ type ConfigInput struct {
 	RouteMode string // smart / global / direct
 	DNSState  string // bootstrap / ready / degraded
 	TunFD     int    // >=0 表示已有 TUN fd（安卓），<0 无
+
+	// LanShare 打开局域网代理共享：mixed 端口对局域网私有网段开放
+	// （无密码，只认源网段）。默认 false。控制口与 DNS 仍只绑本机。
+	LanShare bool
 }
 
 // domesticSuffixes 是内置国内域名后缀表：智能分流时直连，
@@ -151,7 +155,18 @@ func BuildConfig(in ConfigInput) (yaml string, masqueNames, altNames, homeNames 
 
 	// ---- 顶层 ----
 	fmt.Fprintf(&b, "mixed-port: %d\n", in.MixedPort)
-	b.WriteString("allow-lan: false\n")
+	if in.LanShare {
+		// 局域网共享：mixed 端口绑全部网卡，但只放行私有网段源 IP
+		// （无密码，靠源网段把关）；external-controller 与 DNS
+		// listen 仍固定 127.0.0.1，不随共享开放。
+		b.WriteString("allow-lan: true\n")
+		fmt.Fprintf(&b, "bind-address: %s\n", yamlQuote("*"))
+		fmt.Fprintf(&b, "lan-allowed-ips: %s\n", quotedList([]string{
+			"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+		}))
+	} else {
+		b.WriteString("allow-lan: false\n")
+	}
 	b.WriteString("mode: rule\n")
 	b.WriteString("ipv6: true\n")
 	b.WriteString("log-level: warning\n")

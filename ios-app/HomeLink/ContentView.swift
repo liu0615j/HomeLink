@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // 家链 iOS 主界面：白底黑字、列表式结构（tai 定案，类似小火箭）。
-// 首页连接开关、家宽国家、账号（注册激活 + WARP 账户）、设置说明。
+// 首页连接开关、家宽国家、账号（谷歌登录 + WARP 账户）、设置（代理共享/隐私）。
 struct ContentView: View {
     @EnvironmentObject private var manager: TunnelManager
 
@@ -26,7 +26,7 @@ struct ContentView: View {
 
 struct HomeView: View {
     @EnvironmentObject private var manager: TunnelManager
-    @State private var showActivation = false
+    @State private var showLogin = false
     @State private var alertText = ""
     @State private var showAlert = false
 
@@ -74,22 +74,21 @@ struct HomeView: View {
                     Text("先连 WARP 前置，再链家宽住宅 IP。改国家后请断开再重新连接。")
                 }
                 Section {
-                    if manager.activated {
-                        row("状态", "已注册激活\(manager.activationName.isEmpty ? "" : "（\(manager.activationName)）")")
-                    } else {
-                        Button("输入激活码") { showActivation = true }
+                    row("状态", manager.authStatusText)
+                    if !manager.authAllowed {
+                        Button(manager.authLoggedIn ? "查看登录状态" : "谷歌登录") { showLogin = true }
                             .foregroundStyle(.primary)
-                        Text("家链免费公开，但需注册激活才能连接。没有激活码请找发布者领取。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    }
+                    if manager.lanShareActive && !manager.lanShareAddr.isEmpty {
+                        row("代理共享", manager.lanShareAddr)
                     }
                 } header: {
-                    Text("注册激活")
+                    Text("谷歌账号")
                 }
             }
             .navigationTitle("家链")
-            .sheet(isPresented: $showActivation) {
-                ActivationView()
+            .sheet(isPresented: $showLogin) {
+                GoogleLoginView()
             }
             .alert("家链", isPresented: $showAlert) {
                 Button("知道了", role: .cancel) {}
@@ -101,8 +100,8 @@ struct HomeView: View {
 
     private func toggle(_ on: Bool) {
         if on {
-            if !manager.activated {
-                showActivation = true
+            if !manager.authAllowed {
+                showLogin = true
                 return
             }
             let err = manager.start()
@@ -169,32 +168,34 @@ struct HomeCountryView: View {
 
 struct AccountView: View {
     @EnvironmentObject private var manager: TunnelManager
-    @State private var showActivation = false
+    @State private var showLogin = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    if manager.activated {
-                        HStack {
-                            Text("状态")
-                            Spacer()
-                            Text("已注册激活\(manager.activationName.isEmpty ? "" : "（\(manager.activationName)）")")
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Button("输入激活码") { showActivation = true }
+                    HStack {
+                        Text("状态")
+                        Spacer()
+                        Text(manager.authStatusText)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    if !manager.authAllowed && manager.authStatus != "pending"
+                        && manager.authStatus != "disabled"
+                        && manager.authStatus != "subscription_expired" {
+                        Button("谷歌登录") { showLogin = true }
                             .foregroundStyle(.primary)
-                        if !manager.activationReason.isEmpty {
-                            Text(manager.activationReason)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                    }
+                    Button("重新检查状态") { manager.checkAuth() }
+                        .foregroundStyle(.primary)
+                    if manager.authLoggedIn {
+                        Button("退出登录", role: .destructive) { manager.logoutAuth() }
                     }
                 } header: {
-                    Text("注册激活")
+                    Text("谷歌账号")
                 } footer: {
-                    Text("激活码由发布者发放，一人一码，不要转发。激活码只在本机验证、不上传。")
+                    Text("只有发布者同意的谷歌邮箱才能连接。登录在系统浏览器完成，密码只填谷歌页面；后台保存邮箱与账号状态，不保存谷歌密码。")
                 }
                 Section {
                     HStack {
@@ -222,60 +223,57 @@ struct AccountView: View {
                 }
             }
             .navigationTitle("账号")
-            .sheet(isPresented: $showActivation) {
-                ActivationView()
+            .sheet(isPresented: $showLogin) {
+                GoogleLoginView()
             }
         }
     }
 }
 
-// MARK: - 注册激活
+// MARK: - 谷歌登录
 
-struct ActivationView: View {
+struct GoogleLoginView: View {
     @EnvironmentObject private var manager: TunnelManager
     @Environment(\.dismiss) private var dismiss
-    @State private var code = ""
-    @State private var error = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("激活码") {
-                    TextField("粘贴激活码（HL1. 开头）", text: $code, axis: .vertical)
-                        .autocapitalization(.none)
-                        .autocorrectionDisabled()
-                        .lineLimit(3...6)
-                    Button("粘贴") {
-                        if let text = UIPasteboard.general.string {
-                            code = text
+                Section("谷歌账号") {
+                    Text(manager.authStatusText)
+                    if manager.authStatus != "pending"
+                        && manager.authStatus != "disabled"
+                        && manager.authStatus != "subscription_expired" {
+                        Button("用谷歌账号登录") {
+                            manager.loginWithGoogle()
                         }
+                        .foregroundStyle(.primary)
+                    }
+                    Button("我已登录，重新检查") {
+                        manager.checkAuth()
                     }
                     .foregroundStyle(.primary)
                 }
-                if !error.isEmpty {
+                if !manager.lastError.isEmpty {
                     Section {
-                        Text(error)
+                        Text(manager.lastError)
                             .foregroundStyle(.red)
                             .font(.footnote)
                     }
                 }
                 Section {
-                    Button("激活") {
-                        error = manager.activate(code: code)
-                        if error.isEmpty {
-                            dismiss()
-                        }
-                    }
-                    .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
-                    Text("家链免费公开，但需注册激活才能连接。没有激活码请找发布者领取。激活码只在本机验证、不上传，软件只会向 GitHub 拉取公开的停用名单。")
+                    Text("只有发布者同意的谷歌邮箱才能连接。点登录会在系统浏览器打开谷歌页面，密码只填谷歌页面；登录后等发布者同意，同意后点「重新检查」就能连接。这一步和 WARP「注册新账户」不是一回事。")
                 }
             }
-            .navigationTitle("注册激活")
+            .navigationTitle("谷歌登录")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
+            }
+            .onChange(of: manager.authAllowed) { _, allowed in
+                if allowed { dismiss() }
             }
         }
         .preferredColorScheme(.light)
@@ -285,21 +283,45 @@ struct ActivationView: View {
 // MARK: - 设置
 
 struct SettingsView: View {
+    @EnvironmentObject private var manager: TunnelManager
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Toggle("局域网代理共享", isOn: Binding(
+                        get: { manager.lanShareOn },
+                        set: { manager.setLanShare($0) }
+                    ))
+                    if manager.lanShareOn && !manager.lanShareAddr.isEmpty {
+                        HStack {
+                            Text("共享地址")
+                            Spacer()
+                            Text(manager.lanShareAddr).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(manager.lanShareNote.isEmpty
+                        ? "打开后同一 Wi-Fi 的设备填局域网地址就能走家链，不用密码。只在自己家 Wi-Fi 打开，公共 Wi-Fi 不要开。"
+                        : manager.lanShareNote)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("代理共享")
+                } footer: {
+                    Text("共享只在连接成功时存在，断开会自动关闭。第一次打开系统可能询问本地网络权限，请点允许。")
+                }
                 Section("关于") {
                     HStack {
                         Text("家链 HomeLink")
                         Spacer()
                         Text(GoBridge.version()).foregroundStyle(.secondary)
                     }
-                    Text("免费公开，但需注册激活才能连接。激活码由发布者发放，一人一码；发布者可以停用某个激活码，被停用后联网约 2 分钟内会断开。")
+                    Text("只有发布者同意的谷歌邮箱才能连接。发布者可以在后台停用账号，被停用后联网约 2 分钟内会断开。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 Section("隐私") {
-                    Text("激活码只在本机验证、不上传；软件只会向 GitHub 拉取公开的停用名单（不发送激活码和个人信息），账户密钥只存本机。但流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。")
+                    Text("谷歌登录时软件把谷歌登录凭证发给发布者后台核对，后台保存邮箱、账号状态、套餐与到期时间，不保存谷歌密码；登录 token 只存本机。代理共享打开时同一 Wi-Fi 设备的流量经本机转发，本机不记录内容。流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

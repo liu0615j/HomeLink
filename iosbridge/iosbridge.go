@@ -1,14 +1,15 @@
 // Package iosbridge 是 HomeLink iOS 版的 gomobile 桥接层：
 // Swift 主 App 与 PacketTunnel 扩展经它调用 Go 核心
-// （WARP MASQUE + 家宽链 + 注册激活门禁，与 Windows/安卓同一套逻辑）。
+// （WARP MASQUE + 家宽链 + 谷歌登录门禁，与 Windows/安卓同一套逻辑）。
 //
 // 导出 API 只用 gomobile 支持的类型（string/bool/[]byte/接口回调）。
 // 可能失败的操作返回 string：空串 = 成功，非空 = 中文错误原因，
 // 避免 gomobile 的 error 在 Swift 侧签名不确定。
 //
 // 主 App 与扩展是两个进程，各有一份本包状态，靠 App Group 共享
-// 容器里的数据目录互通（激活码、WARP 账户、停用名单缓存）。
-// 连接只在扩展进程里跑；主 App 只做激活/注册/状态展示。
+// 容器里的数据目录互通（登录会话、WARP 账户、共享开关）。
+// 连接只在扩展进程里跑；主 App 做谷歌登录/注册/状态展示，
+// 扩展只读会话文件判定放行，不在扩展做 OAuth。
 //
 // 本包必须放在仓库根目录、不能挪进 internal/：gomobile 生成的
 // 绑定代码在模块外 import 本包，internal 包会被 Go 拒绝
@@ -24,10 +25,10 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"time"
 
-	"homelink/internal/activation"
 	"homelink/internal/androidengine"
+	"homelink/internal/auth"
+	"homelink/internal/lanshare"
 	"homelink/internal/model"
 	"homelink/internal/nodes"
 	"homelink/internal/warp"
@@ -42,39 +43,6 @@ type PacketHandler interface {
 // EventHandler 接收日志/状态事件（JSON 字符串），Swift 侧可选实现。
 type EventHandler interface {
 	OnEvent(eventJSON string)
-}
-
-// 激活相关常量与 engine 包保持一致（同一数据目录、同一文件格式、
-// 同一停用检查周期），改一边必须同步另一边。
-const (
-	activationFile      = "activation.json"
-	revokedCacheFile    = "revoked-cache.json"
-	revokedFetchPeriod  = 2 * time.Minute
-	revokedFetchTimeout = 8 * time.Second
-
-	reasonNotActivated = "尚未注册激活：家链免费公开，但需要先输入发布者发放的激活码才能连接。没有激活码请找发布者领取"
-	reasonRevoked      = "这个激活码已被发布者停用，不能再连接。如有疑问请联系发布者"
-	reasonExpired      = "这个激活码已过期，请找发布者重新领取"
-	reasonInvalidSaved = "本机保存的激活码无效，请重新输入发布者发放的激活码"
-)
-
-// 激活验签公钥与停用名单地址：生产恒为嵌入值，变量+锁形式方便测试换钥匙/指向本地服务器。
-var (
-	seamMu           sync.RWMutex
-	activationPubKey = activation.PublicKey()
-	revokedURL       = activation.RevokedURL
-)
-
-func currentPubKey() []byte {
-	seamMu.RLock()
-	defer seamMu.RUnlock()
-	return activationPubKey
-}
-
-func currentRevokedURL() string {
-	seamMu.RLock()
-	defer seamMu.RUnlock()
-	return revokedURL
 }
 
 type core struct {
@@ -102,24 +70,38 @@ type core struct {
 	cancel     context.CancelFunc
 	generation uint64
 
-	// 注册激活（独立锁，避免与连接状态锁互相等待）
-	actMu      sync.Mutex
-	actPayload *activation.Payload
-	actReason  string
-	actRevoked map[string]bool
+	// 谷歌登录（auth.Manager 内部自带锁；扩展只读共享会话文件）
+	authMgr      *auth.Manager
+	authReadOnly bool
+	authPending  *pendingOAuth
+
+	// 局域网代理共享（扩展内监听）
+	lanShare  bool
+	lanMu     sync.Mutex
+	lanServer *lanshare.Server
+	lanNote   string
 
 	loopOnce sync.Once
 }
 
-var g = &core{actReason: reasonNotActivated}
+var g = &core{}
 
 // Version 返回家链版本（与 Windows/安卓同一版本线）。
 func Version() string { return model.Version }
 
-// Configure 配置数据目录（Swift 传入 App Group 容器下的 link 目录），
-// 加载激活状态与账户，并启动停用名单周期检查。
-// 主 App 与扩展进程启动后都要先调它。重复调用只更新目录并重读状态。
+// Configure 配置数据目录（Swift 主 App 传入 App Group 容器下的 link 目录），
+// 加载登录状态与账户，并启动后台状态周期复查。
+// 重复调用只更新目录并重读状态。
 func Configure(dataDir string) string {
+	return configure(dataDir, false)
+}
+
+// ConfigureExtension 扩展进程用：会话文件只读，不做 OAuth、不写文件。
+func ConfigureExtension(dataDir string) string {
+	return configure(dataDir, true)
+}
+
+func configure(dataDir string, readOnly bool) string {
 	dataDir = strings.TrimSpace(dataDir)
 	if dataDir == "" {
 		return "数据目录为空"
@@ -134,8 +116,11 @@ func Configure(dataDir string) string {
 
 	g.mu.Lock()
 	g.dir = dataDir
+	g.authReadOnly = readOnly
 	g.nodeStore = nodes.NewStore(dataDir)
+	g.initAuthLocked()
 	g.mu.Unlock()
+	g.loadLanShareSetting()
 
 	accts, err := warp.OpenAccountStore(dataDir)
 	if err != nil {
@@ -145,8 +130,7 @@ func Configure(dataDir string) string {
 	g.accts = accts
 	g.mu.Unlock()
 
-	g.loadActivation()
-	g.loopOnce.Do(func() { go g.activationLoop() })
+	g.loopOnce.Do(func() { go g.authLoop() })
 	return ""
 }
 

@@ -70,9 +70,11 @@ func TestRedact(t *testing.T) {
 		`{"private_key":"abc123","token":"xyz"}` + "\n" +
 		"https://user:pass123@example.com/sub?token=deadbeef&x=1\n" +
 		"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" +
-		strings.Repeat("Ab1+", 20) + "\n"
+		strings.Repeat("Ab1+", 20) + "\n" +
+		`{"id_token":"header.payload.signature","refresh_token":"refresh-secret-value","client_secret":"oauth-secret-value"}` + "\n" +
+		"id_token=eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart\n"
 	out := Redact(text, []string{secret, "short"})
-	for _, leaked := range []string{secret, "abcdef123456", "abc123", "pass123", "deadbeef", "BEGIN PRIVATE"} {
+	for _, leaked := range []string{secret, "abcdef123456", "abc123", "pass123", "deadbeef", "BEGIN PRIVATE", "refresh-secret-value", "oauth-secret-value", "eyJhbGciOiJSUzI1NiJ9"} {
 		if strings.Contains(out, leaked) {
 			t.Fatalf("脱敏泄漏 %q：\n%s", leaked, out)
 		}

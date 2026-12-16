@@ -13,10 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"homelink/internal/activation"
 	"homelink/internal/androidengine"
+	"homelink/internal/auth"
 	"homelink/internal/diag"
 	"homelink/internal/kernel"
+	"homelink/internal/lanshare"
 	"homelink/internal/model"
 	"homelink/internal/nodes"
 	"homelink/internal/platform"
@@ -36,12 +37,16 @@ type App struct {
 	mu   sync.Mutex
 	opMu sync.Mutex
 
-	// 注册激活（独立锁，避免与状态锁互相等待）
-	actMu         sync.Mutex
-	actPayload    *activation.Payload
-	actReason     string
-	actRevoked    map[string]bool
-	actRevokedURL string // 测试接缝：停用名单地址，空 = 官方地址
+	// 谷歌登录（auth.Manager 内部自带锁）
+	authMgr     *auth.Manager
+	authPending *pendingOAuth // 进行中的 OAuth 登录（authMu 保护）
+	authMu      sync.Mutex
+
+	// 局域网代理共享
+	lanShare  bool
+	lanMu     sync.Mutex
+	lanServer *lanshare.Server
+	lanNote   string
 
 	// 设置（持久化）
 	takeoverMode string // sysproxy/tun/port
@@ -50,6 +55,7 @@ type App struct {
 	localPort    int
 	epSettings   warp.EndpointSettings
 	guideDone    bool
+	cfgLanShare  bool // 当前内核配置里的共享开关（判断要不要重建）
 
 	// 连接①
 	warpOn, warpStarting bool
@@ -190,7 +196,7 @@ func NewApp() *App {
 		exitFn:       os.Exit,
 	}
 	a.loadSettings()
-	a.loadActivation()
+	a.initAuth()
 	// 注意：不在 NewApp 里清系统代理残留。二次双击时本进程只是唤起已有
 	// 窗口就退出，若在这里清，会把正在运行实例接管的系统代理误关。
 	// 清理改到确认单实例、真正起服务时（见 ClearStaleProxy，由入口调用）。
@@ -262,6 +268,7 @@ func (a *App) loadSettings() {
 		a.routeMode = r
 	}
 	a.subscription = a.readTextFile("subscription.txt")
+	a.lanShare = a.readTextFile("lanshare.txt") == "1"
 	if p, err := strconv.Atoi(a.readTextFile("localport.txt")); err == nil && p > 0 && p < 65536 {
 		a.localPort = p
 	}
@@ -285,7 +292,7 @@ func (a *App) Serve(addr string) error {
 	a.server = &http.Server{Addr: addr, Handler: mux}
 	go a.heartbeatWatcher()
 	go a.guardLoop()
-	go a.activationLoop()
+	go a.authLoop()
 	go a.preloadHome()
 	a.log.Logf("面板服务启动 http://%s/", addr)
 	return a.server.ListenAndServe()

@@ -1,15 +1,23 @@
+import AuthenticationServices
 import Foundation
 import NetworkExtension
+import UIKit
 
 // 主 App 侧的隧道管理：加载/保存 NETunnelProviderManager、启停连接、
 // 观察系统 VPN 状态，并轮询扩展进程写入共享容器的阶段/错误。
-// 真正的连接与激活门禁在扩展进程的 Go 核心里，这里只做界面状态。
+// 真正的连接与谷歌登录门禁在扩展进程的 Go 核心里；主 App 做谷歌登录与界面状态。
 @MainActor
 final class TunnelManager: ObservableObject {
     @Published var vpnStatus: NEVPNStatus = .invalid
-    @Published var activated = false
-    @Published var activationName = ""
-    @Published var activationReason = ""
+    @Published var authAllowed = false
+    @Published var authLoggedIn = false
+    @Published var authEmail = ""
+    @Published var authStatus = "logged_out"
+    @Published var authReason = ""
+    @Published var lanShareOn = false
+    @Published var lanShareActive = false
+    @Published var lanShareAddr = ""
+    @Published var lanShareNote = ""
     @Published var hasAccount = false
     @Published var phase = ""
     @Published var lastError = ""
@@ -25,6 +33,8 @@ final class TunnelManager: ObservableObject {
     }
 
     private var manager: NETunnelProviderManager?
+    private var authSession: ASWebAuthenticationSession?
+    private let authAnchor = AuthPresentationAnchor()
     private var statusTimer: Timer?
     private var observer: NSObjectProtocol?
 
@@ -47,7 +57,7 @@ final class TunnelManager: ObservableObject {
         let defaults = SharedConfig.defaults
         wantHome = defaults.bool(forKey: SharedConfig.Key.wantHome)
         homeCC = defaults.string(forKey: SharedConfig.Key.homeCC) ?? "JP"
-        // 主 App 进程也初始化 Go 核心（只做激活/注册/查状态，不跑连接）。
+        // 主 App 进程也初始化 Go 核心（做谷歌登录/注册/查状态，不跑连接）。
         _ = GoBridge.configure(dataDir: SharedConfig.dataDirPath())
         refreshLocalState()
         loadManager()
@@ -61,21 +71,100 @@ final class TunnelManager: ObservableObject {
         }
     }
 
-    // MARK: - 本地状态（激活/账户，读共享数据目录）
+    // MARK: - 本地状态（谷歌登录/账户/代理共享，读共享数据目录）
 
     func refreshLocalState() {
-        let act = GoBridge.activationStatus()
-        activated = act["activated"] as? Bool ?? false
-        activationName = act["name"] as? String ?? ""
-        activationReason = act["reason"] as? String ?? ""
+        let auth = GoBridge.authStatus()
+        authAllowed = auth["allowed"] as? Bool ?? false
+        authLoggedIn = auth["loggedIn"] as? Bool ?? false
+        authEmail = auth["email"] as? String ?? ""
+        authStatus = auth["status"] as? String ?? "logged_out"
+        authReason = auth["reason"] as? String ?? ""
+        let lan = GoBridge.lanShareStatus()
+        lanShareOn = lan["on"] as? Bool ?? false
+        lanShareActive = lan["active"] as? Bool ?? false
+        lanShareAddr = lan["addr"] as? String ?? ""
+        lanShareNote = lan["note"] as? String ?? ""
         hasAccount = GoBridge.hasAccount()
     }
 
-    /// 输入激活码（本机验签，不上传）。返回空串 = 成功。
-    func activate(code: String) -> String {
-        let err = GoBridge.activate(code: code)
+    var authStatusText: String {
+        if authAllowed {
+            return "已登录：\(authEmail)（已同意，可以正常连接）"
+        }
+        switch authStatus {
+        case "pending":
+            return "已登录：\(authEmail)，等待发布者同意，同意后才能连接"
+        case "disabled":
+            return "账号已被停用：\(authEmail)，不能连接，请联系发布者"
+        case "subscription_expired":
+            return "订阅已到期：\(authEmail)，不能连接，请联系发布者续期"
+        case "expired_offline":
+            return "登录状态已过期：\(authEmail)，请联网后重新检查或重新登录"
+        default:
+            return authReason.isEmpty ? "还没登录谷歌账号，请先登录" : authReason
+        }
+    }
+
+    /// 谷歌登录：Go 生成 PKCE 授权 URL，ASWebAuthenticationSession 打开，
+    /// 回调 URL 交回 Go 校验 state 并换 token。密码只填谷歌页面。
+    func loginWithGoogle() {
+        let begin = GoBridge.beginGoogleLogin()
+        guard begin["ok"] as? Bool == true,
+              let urlText = begin["authUrl"] as? String,
+              let url = URL(string: urlText) else {
+            lastError = begin["error"] as? String ?? "谷歌登录没打开，请重试"
+            return
+        }
+        let scheme = "com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si"
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callbackURL, error in
+            guard let self else { return }
+            if let error {
+                if (error as NSError).code != ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                    Task { @MainActor in self.lastError = "谷歌登录没有完成，请重试" }
+                }
+                return
+            }
+            guard let callbackURL else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let err = GoBridge.completeGoogleLogin(callbackURL: callbackURL.absoluteString)
+                DispatchQueue.main.async {
+                    self.lastError = err
+                    self.refreshLocalState()
+                }
+            }
+        }
+        session.presentationContextProvider = authAnchor
+        session.prefersEphemeralWebBrowserSession = false
+        authSession = session
+        session.start()
+    }
+
+    /// 重新向后台检查账号状态（发布者同意后点这个）。
+    func checkAuth() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = GoBridge.checkAuth()
+            DispatchQueue.main.async {
+                self?.refreshLocalState()
+            }
+        }
+    }
+
+    func logoutAuth() {
+        stop()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let err = GoBridge.logoutAuth()
+            DispatchQueue.main.async {
+                self?.lastError = err
+                self?.refreshLocalState()
+            }
+        }
+    }
+
+    func setLanShare(_ on: Bool) {
+        let err = GoBridge.setLanShare(on)
+        lastError = err
         refreshLocalState()
-        return err
     }
 
     /// 注册 WARP 账户（给本机生成密钥，免费、不用邮箱、不用绑卡）。
@@ -96,14 +185,12 @@ final class TunnelManager: ObservableObject {
 
     // MARK: - 隧道启停
 
-    /// 开连接。未激活/无账户时返回提示文字，界面据此弹窗引导；
+    /// 开连接。未登录/待同意/无账户时返回提示文字，界面据此弹窗引导；
     /// 成功发出启动请求返回空串（连通与否看 vpnStatus/phase）。
     func start() -> String {
         refreshLocalState()
-        if !activated {
-            return activationReason.isEmpty
-                ? "尚未注册激活，请先输入发布者发放的激活码"
-                : activationReason
+        if !authAllowed {
+            return authStatusText
         }
         if !hasAccount {
             return "还没有 WARP 账户，请先到「账号」页点「注册新账户」"
@@ -221,5 +308,16 @@ final class TunnelManager: ObservableObject {
         }
         endpoint = defaults.string(forKey: SharedConfig.Key.endpoint) ?? ""
         homeName = defaults.string(forKey: SharedConfig.Key.homeName) ?? ""
+    }
+}
+
+
+/// ASWebAuthenticationSession 的呈现锚点（当前 key window）。
+final class AuthPresentationAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow } ?? ASPresentationAnchor()
     }
 }

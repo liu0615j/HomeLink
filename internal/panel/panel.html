@@ -496,14 +496,33 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
     </details>
 
     <div class="card">
-      <h2>注册激活</h2>
-      <p class="note" id="activationLine">正在确认注册状态…</p>
-      <p class="note">家链免费公开、不收费，但需要发布者发放的激活码才能连接。激活码只在本机验证、不上传。</p>
+      <h2>谷歌账号</h2>
+      <p class="note" id="authLine">正在确认登录状态…</p>
+      <p class="note">只有发布者同意的谷歌邮箱才能连接。登录在系统浏览器完成，密码只填谷歌页面；后台保存邮箱与账号状态，不保存谷歌密码。</p>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="authLoginBtn">谷歌登录</button>
+        <button class="btn" id="authCheckBtn">重新检查状态</button>
+        <button class="btn" id="authLogoutBtn" style="display:none">退出登录</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>代理共享</h2>
+      <div class="swrow">
+        <button class="sw" id="lanShareSwitch" aria-label="代理共享开关"></button>
+        <div><div class="swtitle">局域网代理共享</div><div class="swdesc" id="lanShareDesc">已关闭</div></div>
+      </div>
+      <p class="note" id="lanShareLine">打开后同一 Wi-Fi 的设备填局域网地址就能走家链，不用密码。只在自己家 Wi-Fi 打开，公共 Wi-Fi 不要开。</p>
+      <div class="row" id="lanShareAddrRow" style="display:none">
+        <span class="note">共享地址</span>
+        <b id="lanShareAddr"></b>
+        <button class="btn small" id="copyLanShareBtn">复制</button>
+      </div>
     </div>
 
     <div class="card">
       <h2>隐私</h2>
-      <p id="privacyText">激活码只在本机验证、不上传；软件只会向 GitHub 拉取公开的停用名单（不发送激活码和个人信息），账户密钥只存在本机。零日志默认开着：不写日志文件、不留历史，退出时清理。也要说实话：你的流量会经过 Cloudflare 和家宽节点运营方的设备，他们能看到连接记录，所以它不是绝对匿名，重要账号请自己掂量。</p>
+      <p id="privacyText">谷歌登录时软件把谷歌登录凭证发给发布者后台核对，后台保存邮箱、账号状态、套餐与到期时间，不保存谷歌密码；登录 token 只存本机。代理共享打开时同一 Wi-Fi 设备的流量经本机转发，本机不记录内容。零日志默认开着。你的流量会经过 Cloudflare 和家宽节点运营方，他们能看到连接记录，这不是绝对匿名。</p>
       <div class="swrow">
         <button class="sw on" id="zeroLogSwitch" aria-label="零日志开关"></button>
         <div><div class="swtitle">零日志</div><div class="swdesc" id="zeroLogDesc">已开启</div></div>
@@ -560,16 +579,15 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
   </div>
 </div>
 
-<div class="modalwrap" id="activationWrap" style="z-index:60">
+<div class="modalwrap" id="authWrap" style="z-index:60">
   <div class="modal">
-    <h2 id="activationTitle">注册激活</h2>
-    <p class="note">家链免费公开、不收费，但需要先注册激活才能连接。请输入发布者发放的激活码；没有激活码请找发布者领取。激活码只在本机验证，不上传。</p>
-    <p class="note">这一步是家链的注册激活，和后面 WARP 的「注册新账户」不是一回事。</p>
-    <div class="field"><label>激活码</label>
-      <textarea id="activationCode" rows="3" placeholder="把激活码粘贴到这里（HL1. 开头）" autocomplete="off"></textarea></div>
-    <button class="opt" id="activationSubmit"><b>注册激活</b><span>验证通过后就能正常连接</span></button>
-    <button class="opt" id="activationLater"><b>稍后再说</b><span>先逛逛面板；点连接开关时还会再提醒</span></button>
-    <p class="err" id="activationError"></p>
+    <h2 id="authTitle">谷歌登录</h2>
+    <p class="note" id="authModalText">家链只有发布者同意的谷歌邮箱才能连接。点下面按钮会在系统浏览器打开谷歌登录，密码只填谷歌页面。</p>
+    <p class="note">这一步和后面 WARP 的「注册新账户」不是一回事：WARP 账户是本机生成的连接密钥。</p>
+    <button class="opt" id="authSubmit"><b>用谷歌账号登录</b><span>登录后等发布者同意就能连接</span></button>
+    <button class="opt" id="authCheckModal"><b>我已登录，重新检查</b><span>发布者同意后点这里刷新状态</span></button>
+    <button class="opt" id="authLater"><b>稍后再说</b><span>先逛逛面板；点连接开关时还会再提醒</span></button>
+    <p class="err" id="authError"></p>
   </div>
 </div>
 
@@ -654,7 +672,7 @@ let wantOneClick=false;           // 一键启动：第一段通后自动开第�
 let selectedCC="JP", userPickedCC=false, pickedNodeIP="";
 let settingsFilled=false;
 let welcomeDismissed=false;
-let activationDismissed=false;
+let authDismissed=false;
 let epWasRefreshing=false, homeWasRefreshing=false;
 let trafficPrev=null, trafficPrevAt=0, connectedSince=0;
 /* 断开守卫：本地先灭，15s 内轮询不许拨回；后端确认关了提前解除 */
@@ -683,11 +701,20 @@ function effStarting(kind){
   return false;
 }
 function accountCount(){return (S&&Array.isArray(S.warpAccounts))?S.warpAccounts.length:-1;}
-function activationState(){return (S&&S.activation)?S.activation:{activated:true,name:"",reason:""};}
-function needActivation(){
-  const act=activationState();
-  if(!act.activated){activationDismissed=false;renderActivation();
-    toast(act.reason||"请先注册激活");return true;}
+function authState(){return (S&&S.auth)?S.auth:{allowed:true,loggedIn:false,status:"approved",email:"",reason:""};}
+function authStatusText(){
+  const a=authState();
+  if(a.allowed)return "已登录："+(a.email||"")+"（已同意，可以正常连接"+(a.offline?"；当前离线放行":"")+"）";
+  if(a.status==="pending")return "已登录："+(a.email||"")+"，等待发布者同意，同意后才能连接";
+  if(a.status==="disabled")return "账号已被停用："+(a.email||"")+"，不能连接，请联系发布者";
+  if(a.status==="subscription_expired")return "订阅已到期："+(a.email||"")+"，不能连接，请联系发布者续期";
+  if(a.status==="expired_offline")return "登录状态已过期："+(a.email||"")+"，请联网后重新检查或重新登录";
+  return a.reason||"还没登录谷歌账号，请先登录";
+}
+function needAuth(){
+  const a=authState();
+  if(!a.allowed){authDismissed=false;renderAuth();
+    toast(a.reason||"请先谷歌登录");return true;}
   return false;
 }
 function needAccount(){
@@ -697,7 +724,7 @@ function needAccount(){
 
 /* ============ 连接开关动作 ============ */
 async function startWarp(){
-  if(needActivation())return false;
+  if(needAuth())return false;
   if(needAccount())return false;
   guardOff.warp=0;guardOn.warp=Date.now();render();
   try{const r=await postJSON("/api/guardian/warp/start",null);
@@ -713,7 +740,7 @@ async function stopWarp(silent){
   poll();
 }
 async function startHome(cc){
-  if(needActivation())return;
+  if(needAuth())return;
   guardOff.home=0;guardOn.home=Date.now();render();
   const pinned=$("pinnedChk").checked?1:0;
   let url="/api/guardian/home/start?cc="+encodeURIComponent(cc||selectedCC)+"&pinned="+pinned;
@@ -739,7 +766,7 @@ $("homeSwitch").onclick=()=>{
 $("bigBtn").onclick=async()=>{
   const busy=effOn("warp")||effStarting("warp")||effOn("home")||effStarting("home");
   if(busy){stopWarp();return;}
-  if(needActivation())return;
+  if(needAuth())return;
   if(needAccount())return;
   guardOff.home=0;
   wantOneClick=true;
@@ -822,9 +849,11 @@ function render(){
     else if(S.takeoverMode==="port")take="当前接管：仅代理端口";
     else take="当前接管：正在接管…";
   }
+  const lan=S.lanShare||{};
+  if(lan.active&&lan.addr)take+=(take?"；":"")+"代理共享："+lan.addr;
   $("takeoverLine").textContent=take;
 
-  renderGuide();renderModes();renderWarp(warpOn,warpStarting);renderHome(homeOn,homeStarting,warpOn);renderActivation();
+  renderGuide();renderModes();renderWarp(warpOn,warpStarting);renderHome(homeOn,homeStarting,warpOn);renderAuth();
   renderAccounts();renderSettings();renderLog();renderWelcome();
 }
 function renderGuide(){
@@ -1171,10 +1200,15 @@ function renderSettings(){
     '<button class="chip'+(acctType===a.id?" on":"")+'" data-at="'+a.id+'">'+a.t+"</button>").join("");
   document.querySelectorAll("#acctTypeChips .chip").forEach(c=>c.onclick=()=>{acctType=c.dataset.at;renderSettings();});
 
-  const act=activationState();
-  $("activationLine").textContent=act.activated
-    ?("已注册："+(act.name||"")+"（激活有效，可以正常连接）")
-    :(act.reason||"尚未注册激活，输入发布者发放的激活码后才能连接");
+  $("authLine").textContent=authStatusText();
+  $("authLogoutBtn").style.display=authState().loggedIn?"":"none";
+  $("authLoginBtn").textContent=authState().loggedIn?"换个谷歌账号登录":"谷歌登录";
+  const lan=S.lanShare||{on:false,active:false,addr:"",note:""};
+  setSwitch($("lanShareSwitch"),!!lan.on);
+  $("lanShareDesc").textContent=lan.active?("共享中："+(lan.addr||"")):(lan.on?"已打开，连接成功后开始共享":"已关闭");
+  $("lanShareLine").textContent=lan.note||"只在自己家 Wi-Fi 打开，公共 Wi-Fi 不要开。";
+  $("lanShareAddrRow").style.display=(lan.on&&lan.addr)?"":"none";
+  $("lanShareAddr").textContent=lan.addr||"";
   const zl=S.zeroLog!==false;
   setSwitch($("zeroLogSwitch"),zl);setSwitch($("zeroLogSwitch2"),zl);
   const desc=zl?"已开启：不写日志文件，退出清理":"已关闭（诊断模式）：日志会写到本机文件";
@@ -1215,14 +1249,14 @@ $("zeroLogSwitch2").onclick=toggleZeroLog;
 async function dangerAction(kind){
   const isReset=kind==="reset";
   const first=isReset
-    ?"重置会删掉本机保存的账户密钥、全部设置和激活状态，回到首次打开的样子，重置后需重新输入激活码。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定重置吗？"
+    ?"重置会删掉本机保存的账户密钥、全部设置和谷歌登录状态，回到首次打开的样子，重置后需重新登录。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定重置吗？"
     :"卸载会停掉连接、删掉本机全部数据（包括账户密钥和缓存）。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定卸载吗？";
   if(!confirm(first))return;
   if(!confirm("再确认一次：密钥已经备份好了吗？点确定就开始"+(isReset?"重置":"卸载")+"。"))return;
   try{
     const r=await postJSON("/api/guardian/"+kind,{confirm:true},20000);
     if(r.ok===false){toast(r.error||"操作失败");return;}
-    if(isReset){welcomeDismissed=false;activationDismissed=false;settingsFilled=false;toast(r.note||"已重置");poll();}
+    if(isReset){welcomeDismissed=false;authDismissed=false;settingsFilled=false;toast(r.note||"已重置");poll();}
     else{
       document.body.innerHTML='<div style="max-width:520px;margin:18vh auto;padding:24px;text-align:center">'+
         "<h1>已卸载</h1><p>数据已经清干净，程序文件本身请手动删掉。感谢使用家链。</p></div>";
@@ -1295,39 +1329,72 @@ $("bugCopyBtn").onclick=async()=>{
 
 /* ---- 欢迎模态 ---- */
 function renderWelcome(){
-  const show=S&&S.firstRun&&!welcomeDismissed&&activationState().activated;
+  const show=S&&S.firstRun&&!welcomeDismissed&&authState().allowed;
   $("welcomeWrap").classList.toggle("show",!!show);
 }
-/* ---- 注册激活弹窗（先于 WARP 欢迎界面） ---- */
-function renderActivation(){
-  const act=activationState();
-  if(act.activated)activationDismissed=false;
-  const show=S&&!act.activated&&!activationDismissed;
-  $("activationWrap").classList.toggle("show",!!show);
-  if(show&&act.reason&&!$("activationError").textContent)$("activationError").textContent=act.reason;
+/* ---- 谷歌登录弹窗（先于 WARP 欢迎界面） ---- */
+function renderAuth(){
+  const a=authState();
+  if(a.allowed)authDismissed=false;
+  const show=S&&!a.allowed&&!authDismissed;
+  $("authWrap").classList.toggle("show",!!show);
+  if(show){
+    $("authTitle").textContent=a.status==="pending"?"等待发布者同意":
+      (a.status==="disabled"?"账号已被停用":
+      (a.status==="subscription_expired"?"订阅已到期":"谷歌登录"));
+    $("authModalText").textContent=authStatusText();
+    $("authSubmit").style.display=(a.status==="pending"||a.status==="disabled"||a.status==="subscription_expired")?"none":"";
+    if(a.reason&&!$("authError").textContent)$("authError").textContent=a.reason;
+  }
 }
-$("activationLater").onclick=()=>{
-  activationDismissed=true;renderActivation();
+async function startGoogleLogin(){
+  const btn=$("authSubmit");
+  btn.disabled=true;$("authError").textContent="";
+  btn.querySelector("b").textContent="正在打开谷歌登录…";
+  try{
+    const r=await postJSON("/api/guardian/auth/login",{},15000);
+    if(r.ok===false)throw new Error(r.error||"登录没打开");
+    if(r.authUrl){
+      if(bridge&&bridge.openExternal)bridge.openExternal(r.authUrl);
+      else window.open(r.authUrl,"_blank");
+    }
+    toast(r.note||"请在谷歌页面登录，登完回到家链");
+  }catch(e){
+    $("authError").textContent=e.message||"登录没打开，请检查网络后重试";
+  }
+  btn.disabled=false;btn.querySelector("b").textContent="用谷歌账号登录";
+}
+async function checkGoogleAuth(){
+  try{
+    const r=await postJSON("/api/guardian/auth/check",{},25000);
+    if(r.ok===false)throw new Error(r.error||"检查失败");
+    $("authError").textContent="";
+    await poll();
+    toast(authStatusText());
+  }catch(e){$("authError").textContent=e.message||"检查失败，请联网后重试";}
+}
+$("authLater").onclick=()=>{
+  authDismissed=true;renderAuth();
   toast("好，点连接开关时还会再提醒你");
 };
-$("activationSubmit").onclick=async()=>{
-  const code=$("activationCode").value.trim();
-  if(!code){$("activationError").textContent="请先输入激活码";return;}
-  const btn=$("activationSubmit");
-  btn.disabled=true;$("activationError").textContent="";
-  btn.querySelector("b").textContent="正在验证…";
-  try{
-    const r=await postJSON("/api/guardian/activation",{code},15000);
-    if(r.ok===false)throw new Error(r.error||"激活失败");
-    $("activationCode").value="";
-    activationDismissed=false;
-    toast(r.note||"注册激活成功");
-    await poll();
-  }catch(e){
-    $("activationError").textContent=e.message||"激活失败，请检查激活码后重试";
-  }
-  btn.disabled=false;btn.querySelector("b").textContent="注册激活";
+$("authSubmit").onclick=startGoogleLogin;
+$("authCheckModal").onclick=checkGoogleAuth;
+$("authLoginBtn").onclick=startGoogleLogin;
+$("authCheckBtn").onclick=checkGoogleAuth;
+$("authLogoutBtn").onclick=async()=>{
+  if(!confirm("退出谷歌登录会断开连接，确定吗？"))return;
+  try{const r=await postJSON("/api/guardian/auth/logout",{},15000);
+    toast(r.note||r.error||"已退出登录");authDismissed=false;poll();
+  }catch(e){toast("退出失败");}
 };
+$("lanShareSwitch").onclick=async()=>{
+  const next=!(S&&S.lanShare&&S.lanShare.on);
+  if(next&&!confirm("代理共享不用密码，同一 Wi-Fi 的设备都能走家链。只在自己家 Wi-Fi 打开，公共 Wi-Fi 不要开。确定打开吗？"))return;
+  try{const r=await postJSON("/api/guardian/lanshare",{on:next},20000);
+    toast(r.note||r.error||(next?"代理共享已打开":"代理共享已关闭"));poll();
+  }catch(e){toast("代理共享切换失败");}
+};
+$("copyLanShareBtn").onclick=()=>copyText($("lanShareAddr").textContent,"共享地址已复制");
 $("welcomeLater").onclick=()=>{
   welcomeDismissed=true;renderWelcome();
   toast("好，拨连接开关时还会再提醒你");

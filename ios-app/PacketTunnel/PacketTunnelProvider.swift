@@ -1,7 +1,7 @@
 import Foundation
 import NetworkExtension
 
-// 家链 PacketTunnel 扩展：Go 核心（WARP MASQUE + 家宽链 + 激活门禁）
+// 家链 PacketTunnel 扩展：Go 核心（WARP MASQUE + 家宽链 + 谷歌登录门禁）
 // 经 gomobile XCFramework 链接进本扩展进程内运行。
 // 时序与安卓一致：先连通隧道、再接管流量，避免「已接管但隧道没通」
 // 的流量黑洞。扩展自己的连接默认不进隧道，无需防回环处理。
@@ -31,19 +31,19 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             ?? ""
 
         // Go 核心初始化：数据目录在 App Group 共享容器，
-        // 激活码/账户与主 App 共用同一份文件。
-        let configError = GoBridge.configure(dataDir: SharedConfig.dataDirPath())
+        // 登录会话/账户与主 App 共用同一份文件；扩展只读会话，不做 OAuth。
+        let configError = GoBridge.configureExtension(dataDir: SharedConfig.dataDirPath())
         if !configError.isEmpty {
             SharedConfig.writeStatus(phase: "连接失败", error: configError)
             completionHandler(makeError(configError))
             return
         }
-        // 激活门禁（扩展进程独立判定，与主 App 界面状态无关）：
-        // 未激活/已停用/已过期直接拒绝，不建隧道。
-        if !GoBridge.isActivated() {
-            let reason = GoBridge.activationStatus()["reason"] as? String
-                ?? "尚未注册激活，请先输入发布者发放的激活码"
-            SharedConfig.writeStatus(phase: "未注册激活", error: reason)
+        // 谷歌登录门禁（扩展进程独立判定，只读共享会话文件）：
+        // 未登录/待同意/被停用/到期直接拒绝，不建隧道。
+        if !GoBridge.isAllowed() {
+            let reason = GoBridge.authStatus()["reason"] as? String
+                ?? "还没登录谷歌账号，请先登录"
+            SharedConfig.writeStatus(phase: "未登录", error: reason)
             completionHandler(makeError(reason))
             return
         }

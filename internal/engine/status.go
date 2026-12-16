@@ -32,8 +32,8 @@ func countryLabel(cc string) string {
 
 // homePreloadData 组装各国节点数与推荐（固定顺序在前，其余按节点数降序）。
 func (a *App) homePreloadData() map[string]any {
-	if a.activationError() != nil {
-		// 未激活不下发家宽节点列表（与 hunter 下载门禁一致）
+	if a.authError() != nil {
+		// 未放行不下发家宽节点列表（与 hunter 下载门禁一致）
 		return map[string]any{"loading": false, "updatedAt": "", "countries": []map[string]any{}}
 	}
 	countries := a.nodes.HomeCountries()
@@ -214,7 +214,7 @@ func (a *App) statusData() map[string]any {
 	s["routeMode"] = a.routeMode
 	s["selfCheck"] = a.selfCheck
 	s["zeroLog"] = a.log.ZeroLog()
-	s["privacyNote"] = "零日志开启时日志只留内存、不写文件；激活码只在本机验证、不上传，软件只会向 GitHub 拉取公开的停用名单（不发送激活码和个人信息），账户密钥只存本机。但流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。"
+	s["privacyNote"] = "零日志开启时日志只留内存、不写文件；谷歌登录时软件把谷歌登录凭证发给发布者后台核对，后台保存邮箱、账号状态、套餐与到期时间，不保存谷歌密码；登录 token 只存本机、BUG 报告会脱敏。代理共享打开时，同一 Wi-Fi 设备的流量经本机转发，本机不记录内容。流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。"
 	// 刷新
 	s["epRefreshing"] = a.epRefreshing
 	s["epRefreshPhase"] = a.epRefreshPhase
@@ -239,11 +239,9 @@ func (a *App) statusData() map[string]any {
 	warpOn, homeOn := a.warpOn, a.homeOn
 	a.mu.Unlock()
 
-	// 注册激活状态（面板据此先弹激活界面）
-	activated, actName, actReason := a.activationStatus()
-	s["activation"] = map[string]any{
-		"activated": activated, "name": actName, "reason": actReason,
-	}
+	// 谷歌登录状态（面板据此先弹登录界面）与代理共享状态
+	s["auth"] = a.authState()
+	s["lanShare"] = a.lanShareStatus()
 
 	// 账户列表（只露密钥尾号）
 	accounts := a.accts.List()

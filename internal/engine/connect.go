@@ -28,6 +28,8 @@ func (a *App) ensureKernelForce(ctx context.Context, gen uint64, homeCC, pinnedI
 	a.mu.Lock()
 	running := a.kernel.Running()
 	cfgCC := a.cfgHomeCC
+	cfgLan := a.cfgLanShare
+	lanOn := a.lanShare
 	hasMasque := len(a.masqueNames) > 0
 	pinnedIn := pinnedIP == ""
 	if pinnedIP != "" {
@@ -38,7 +40,7 @@ func (a *App) ensureKernelForce(ctx context.Context, gen uint64, homeCC, pinnedI
 		}
 	}
 	a.mu.Unlock()
-	if !force && running && hasMasque && (homeCC == "" || cfgCC == homeCC) && pinnedIn {
+	if !force && running && hasMasque && (homeCC == "" || cfgCC == homeCC) && pinnedIn && cfgLan == lanOn {
 		return nil
 	}
 
@@ -84,18 +86,19 @@ func (a *App) ensureKernelForce(ctx context.Context, gen uint64, homeCC, pinnedI
 	mixed, ctrl, dns, note := kernel.ResolvePorts(prefMixed, prefCtrl, prefDNS)
 	secret := a.kernel.Secret()
 	a.mu.Lock()
-	route, dnsState := a.routeMode, a.dnsState
+	route, dnsState, lanShare := a.routeMode, a.dnsState, a.lanShare
 	a.mu.Unlock()
 	yaml, masqueNames, altNames, homeNames, homeIPBy := kernel.BuildConfig(kernel.ConfigInput{
 		Account: acct, Endpoints: eps, Alt: alt, Home: home,
 		MixedPort: mixed, CtrlPort: ctrl, DNSPort: dns,
-		Secret: secret, RouteMode: route, DNSState: dnsState, TunFD: -1,
+		Secret: secret, RouteMode: route, DNSState: dnsState, TunFD: -1, LanShare: lanShare,
 	})
 	if err := a.kernel.Start(ctx, yaml, secret, mixed, ctrl, dns, -1); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	a.cfgAcct, a.cfgEps, a.cfgAlt, a.cfgHome, a.cfgHomeCC = acct, eps, alt, home, homeCC
+	a.cfgLanShare = lanShare
 	a.masqueNames, a.altNames, a.homeNames, a.homeIPBy = masqueNames, altNames, homeNames, homeIPBy
 	a.mixedPort, a.ctrlPort, a.dnsPort = mixed, ctrl, dns
 	a.portNote = note
@@ -163,6 +166,7 @@ func (a *App) reloadConfig(ctx context.Context) error {
 		Account: a.cfgAcct, Endpoints: a.cfgEps, Alt: a.cfgAlt, Home: a.cfgHome,
 		MixedPort: a.mixedPort, CtrlPort: a.ctrlPort, DNSPort: a.dnsPort,
 		Secret: a.kernel.Secret(), RouteMode: a.routeMode, DNSState: a.dnsState, TunFD: -1,
+		LanShare: a.lanShare,
 	}
 	warpEp, homeName, homeOn, tunOn := a.warpEndpoint, a.homeName, a.homeOn, a.tunOn
 	a.mu.Unlock()
@@ -175,6 +179,9 @@ func (a *App) reloadConfig(ctx context.Context) error {
 	if err := ctrl.Reload(ctx, path); err != nil {
 		return err
 	}
+	a.mu.Lock()
+	a.cfgLanShare = in.LanShare
+	a.mu.Unlock()
 	if warpEp != "" {
 		_ = ctrl.Select(ctx, kernel.GroupWarp, warpEp)
 		_ = ctrl.Select(ctx, kernel.GroupFront, warpEp)
@@ -283,7 +290,7 @@ func (a *App) flushDeferredAfterHome() {
 
 // startWarp 连接①入口（桌面内核 / 安卓引擎分叉）。
 func (a *App) startWarp(ctx context.Context, gen uint64) error {
-	if err := a.activationError(); err != nil {
+	if err := a.authError(); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -758,8 +765,8 @@ func (a *App) publishRank(results []delayResult, timeout time.Duration) {
 // finalizeWarp 连接①连通收尾。
 func (a *App) finalizeWarp(gen uint64, name string, delay int) {
 	// 连接途中被停用：不许收尾成已连接，断开恢复原网络。
-	if a.activationError() != nil {
-		a.enforceActivation()
+	if a.authError() != nil {
+		a.enforceAuth()
 		return
 	}
 	a.mu.Lock()
@@ -798,7 +805,7 @@ func (a *App) finalizeWarp(gen uint64, name string, delay int) {
 
 // startHome 连接②入口。
 func (a *App) startHome(ctx context.Context, gen uint64, op connectOp) error {
-	if err := a.activationError(); err != nil {
+	if err := a.authError(); err != nil {
 		return err
 	}
 	cc := strings.ToUpper(op.cc)
@@ -1033,8 +1040,8 @@ func (a *App) homeFail(cc string) error {
 }
 
 func (a *App) finalizeHome(gen uint64, cc, name, ip string, backups []string) {
-	if a.activationError() != nil {
-		a.enforceActivation()
+	if a.authError() != nil {
+		a.enforceAuth()
 		return
 	}
 	a.mu.Lock()
@@ -1112,8 +1119,8 @@ func (a *App) startWarpAndroid(ctx context.Context, gen uint64) error {
 	if err != nil {
 		return err
 	}
-	if aerr := a.activationError(); aerr != nil {
-		a.enforceActivation() // 连接途中被停用：拆 VPN
+	if aerr := a.authError(); aerr != nil {
+		a.enforceAuth() // 连接途中被停用：拆 VPN
 		return aerr
 	}
 	a.mu.Lock()
@@ -1130,6 +1137,7 @@ func (a *App) startWarpAndroid(ctx context.Context, gen uint64) error {
 	a.mu.Unlock()
 	warp.SaveLastGood(a.dir, name, delay)
 	a.setWarpProgress(gen, 100, "WARP 已连通")
+	a.syncLanShareServer()
 	go a.runSelfCheck(false)
 	return nil
 }
@@ -1151,8 +1159,8 @@ func (a *App) startHomeAndroid(ctx context.Context, gen uint64, op connectOp, cc
 		if err != nil {
 			return err
 		}
-		if aerr := a.activationError(); aerr != nil {
-			a.enforceActivation()
+		if aerr := a.authError(); aerr != nil {
+			a.enforceAuth()
 			return aerr
 		}
 		a.mu.Lock()
@@ -1165,6 +1173,7 @@ func (a *App) startHomeAndroid(ctx context.Context, gen uint64, op connectOp, cc
 		a.autoRepaired = false
 		a.mu.Unlock()
 		a.setHomeProgress(gen, 100, "家宽已连通")
+		a.syncLanShareServer()
 		go a.runSelfCheck(false)
 		return nil
 	}

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"homelink/internal/activation"
 )
 
 func testApp(t *testing.T) *App {
@@ -81,7 +79,7 @@ func TestStatusFields(t *testing.T) {
 		"homeRefreshPhase", "homeRefreshNote", "version", "kernelLog",
 		"lastProbeOK", "lastProbeError", "lastProbeTarget", "probeDiag",
 		"warpProto", "lastError", "hasSubscription", "localPort",
-		"mixedPort", "ctrlPort", "dnsPort", "trafficUp", "trafficDown", "activation",
+		"mixedPort", "ctrlPort", "dnsPort", "trafficUp", "trafficDown", "auth", "lanShare",
 	}
 	for _, field := range required {
 		if _, ok := s[field]; !ok {
@@ -111,7 +109,9 @@ func TestRouteMethodRestrictions(t *testing.T) {
 		"/api/guardian/accounts/export-save", "/api/guardian/accounts/import",
 		"/api/guardian/privacy", "/api/guardian/bug-report/save",
 		"/api/guardian/reset", "/api/guardian/uninstall",
-		"/api/guardian/subscription", "/api/guardian/activation",
+		"/api/guardian/subscription", "/api/guardian/auth/login",
+		"/api/guardian/auth/callback", "/api/guardian/auth/logout",
+		"/api/guardian/auth/check", "/api/guardian/lanshare",
 		"/api/refresh", "/api/clear", "/api/heartbeat", "/api/exit",
 	}
 	for _, path := range postOnlyPaths {
@@ -208,8 +208,8 @@ func TestOpErrorTextTimeoutNotSwallowed(t *testing.T) {
 
 func TestStopHomeTimeoutKeepsWarp(t *testing.T) {
 	a := testApp(t)
-	a.android = nil                                               // testApp 设 HL_DATA_DIR 会触发安卓模式，这里测桌面路径
-	a.actPayload = &activation.Payload{ID: "id-test", Name: "测试"} // 已激活，恢复出口才放行
+	a.android = nil  // testApp 设 HL_DATA_DIR 会触发安卓模式，这里测桌面路径
+	allowTestAuth(a) // 已同意，恢复出口才放行
 	restored := 0
 	a.warpRestoreFn = func() bool { restored++; return true }
 	ctx, cancel := context.WithCancel(context.Background())
@@ -270,8 +270,8 @@ func TestChooseKernelPortsKeepsCurrent(t *testing.T) {
 
 func TestDeferredSelfCheckAndDNS(t *testing.T) {
 	a := testApp(t)
-	a.android = nil                                               // 同上，测桌面 DNS 热重载延后
-	a.actPayload = &activation.Payload{ID: "id-test", Name: "测试"} // 已激活，自检才放行
+	a.android = nil  // 同上，测桌面 DNS 热重载延后
+	allowTestAuth(a) // 已同意，自检才放行
 	a.mu.Lock()
 	a.homeStarting = true
 	a.mu.Unlock()

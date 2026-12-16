@@ -28,9 +28,9 @@ func (a *App) guardLoop() {
 }
 
 func (a *App) guardTickLocked() {
-	// 注册激活失效（被停用/过期）：守护不许恢复连接，先断开恢复原网络。
-	if a.activationError() != nil {
-		a.enforceActivation()
+	// 登录失效（被停用/到期）：守护不许恢复连接，先断开恢复原网络。
+	if a.authError() != nil {
+		a.enforceAuth()
 		return
 	}
 	if a.android != nil {
@@ -187,8 +187,8 @@ func (a *App) retestFaster(ctx context.Context) {
 
 // warpRecover ①连续失败换端点；换不回恢复系统代理防锁死。
 func (a *App) warpRecover(ctx context.Context) {
-	if a.activationError() != nil {
-		a.enforceActivation()
+	if a.authError() != nil {
+		a.enforceAuth()
 		return
 	}
 	a.setWarpProgress(0, 42, "链路中断，正在换端点…")
@@ -205,8 +205,8 @@ func (a *App) warpRecover(ctx context.Context) {
 
 // homeFailover ②断线切换：备用在前、全部家宽在后，逐个验通。
 func (a *App) homeFailover(ctx context.Context) {
-	if a.activationError() != nil {
-		a.enforceActivation()
+	if a.authError() != nil {
+		a.enforceAuth()
 		return
 	}
 	a.mu.Lock()

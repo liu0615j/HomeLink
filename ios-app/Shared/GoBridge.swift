@@ -15,15 +15,41 @@ enum GoBridge {
         IosbridgeConfigure(dataDir)
     }
 
-    static func activate(code: String) -> String {
-        IosbridgeActivate(code)
+    /// PacketTunnel 扩展用：会话文件只读，不做 OAuth。
+    @discardableResult
+    static func configureExtension(dataDir: String) -> String {
+        IosbridgeConfigureExtension(dataDir)
     }
 
-    static func isActivated() -> Bool { IosbridgeIsActivated() }
+    static func isAllowed() -> Bool { IosbridgeIsAllowed() }
 
-    /// {"activated":Bool,"name":String,"reason":String}
-    static func activationStatus() -> [String: Any] {
-        parseJSON(IosbridgeActivationStatusJSON())
+    /// auth.State JSON：loggedIn/allowed/status/email/reason/plan/到期时间。
+    static func authStatus() -> [String: Any] {
+        parseJSON(IosbridgeAuthStatusJSON())
+    }
+
+    /// {"ok":Bool,"authUrl":String,"redirectURI":String} 或 {"ok":false,"error":String}
+    static func beginGoogleLogin() -> [String: Any] {
+        parseJSON(IosbridgeBeginGoogleLogin())
+    }
+
+    /// 回调 URL 交 Go 校验 state 并换 token。阻塞调用，放后台队列。
+    static func completeGoogleLogin(callbackURL: String) -> String {
+        IosbridgeCompleteGoogleLogin(callbackURL)
+    }
+
+    /// 立即向后台复查状态。阻塞调用，放后台队列。
+    static func checkAuth() -> [String: Any] {
+        parseJSON(IosbridgeCheckAuth())
+    }
+
+    static func logoutAuth() -> String { IosbridgeLogoutAuth() }
+
+    static func setLanShare(_ on: Bool) -> String { IosbridgeSetLanShare(on) }
+
+    /// {"on":Bool,"active":Bool,"addr":String,"note":String}
+    static func lanShareStatus() -> [String: Any] {
+        parseJSON(IosbridgeLanShareStatusJSON())
     }
 
     static func hasAccount() -> Bool { IosbridgeHasAccount() }

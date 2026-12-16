@@ -270,3 +270,45 @@ func TestBuildConfigAltWithListMarker(t *testing.T) {
 		t.Errorf("alt 条目渲染不对:\n%s", yaml)
 	}
 }
+
+// 局域网共享默认关：不写 bind-address / lan-allowed-ips；
+// 打开时只放行私有网段，控制口与 DNS 仍只绑本机。
+func TestBuildConfigLanShare(t *testing.T) {
+	in := testInput()
+
+	yaml, _, _, _, _ := BuildConfig(in) // LanShare 默认 false
+	if !strings.Contains(yaml, "allow-lan: false") {
+		t.Errorf("默认应 allow-lan: false")
+	}
+	if strings.Contains(yaml, "bind-address") || strings.Contains(yaml, "lan-allowed-ips") {
+		t.Errorf("默认不应写 bind-address / lan-allowed-ips:\n%s", yaml)
+	}
+
+	in.LanShare = true
+	yaml, _, _, _, _ = BuildConfig(in)
+	for _, want := range []string{
+		"allow-lan: true",
+		`bind-address: "*"`,
+		`lan-allowed-ips: ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`,
+		// 共享只开 mixed 端口，控制口与 DNS 不跟着开放。
+		`external-controller: "127.0.0.1:19090"`,
+		`listen: "127.0.0.1:1053"`,
+	} {
+		if !strings.Contains(yaml, want) {
+			t.Errorf("LanShare 配置缺 %q", want)
+		}
+	}
+	if strings.Contains(yaml, "allow-lan: false") {
+		t.Errorf("LanShare 时不应再有 allow-lan: false")
+	}
+	// lan-allowed-ips 不得混入全放行或 CGNAT/链路本地等网段。
+	for _, line := range strings.Split(yaml, "\n") {
+		if strings.HasPrefix(line, "lan-allowed-ips:") {
+			for _, bad := range []string{"0.0.0.0/0", "100.64.0.0/10", "169.254.0.0/16", "::/0"} {
+				if strings.Contains(line, bad) {
+					t.Errorf("lan-allowed-ips 不应含 %q: %s", bad, line)
+				}
+			}
+		}
+	}
+}

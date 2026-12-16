@@ -31,23 +31,37 @@ type homeChain struct {
 	upBytes   atomic.Int64
 	downBytes atomic.Int64
 
-	// trace/DNS/测速共用的单槽分流（调用方串行使用）。
-	traceMu   sync.Mutex
-	traceEP   *channel.Endpoint
-	tracePort uint16
+	// shared 是本链唯一的共享家宽 netstack（懒创建）：局域网共享拨号、
+	// 家宽 DNS 走端口池，trace/DNS 检查/测速走固定精确端口，
+	// 同栈靠本地端口区分、互不串扰（旧实现每调用新建一栈+单槽分流）。
+	shared *sharedStack
+
+	// exact 是固定端口精确注册表（53197/53198/53199 → 共享栈端点），
+	// homePump 分流时优先于端口池。
+	exactMu sync.Mutex
+	exact   map[uint16]*channel.Endpoint
 }
 
-func (h *homeChain) setTraceSlot(port uint16, ep *channel.Endpoint) func() {
-	h.traceMu.Lock()
-	h.tracePort, h.traceEP = port, ep
-	h.traceMu.Unlock()
-	return func() {
-		h.traceMu.Lock()
-		if h.traceEP == ep {
-			h.traceEP, h.tracePort = nil, 0
-		}
-		h.traceMu.Unlock()
+func (h *homeChain) setExactSlot(port uint16, ep *channel.Endpoint) func() {
+	h.exactMu.Lock()
+	if h.exact == nil {
+		h.exact = make(map[uint16]*channel.Endpoint)
 	}
+	h.exact[port] = ep
+	h.exactMu.Unlock()
+	return func() {
+		h.exactMu.Lock()
+		if h.exact[port] == ep {
+			delete(h.exact, port)
+		}
+		h.exactMu.Unlock()
+	}
+}
+
+func (h *homeChain) exactEndpoint(port uint16) *channel.Endpoint {
+	h.exactMu.Lock()
+	defer h.exactMu.Unlock()
+	return h.exact[port]
 }
 
 // StartHome 建立连接②：TCP 优先最多 8 条候选，经 WARP 隧道链式拨
@@ -136,6 +150,9 @@ func (b *Backend) tryHomeNode(ctx context.Context, eng *warpEngine, node model.N
 		sess: sess, homeIP: homeIP, acctV4: eng.acctV4,
 		node: node, cancel: chainCancel,
 	}
+	chain.shared = newSharedStack(homeIP, func(pkt []byte) {
+		_ = chain.sess.Inject(append([]byte(nil), pkt...))
+	})
 	// 先装链起回包泵（TUN 流量立即改走住宅链），再验证；不过摘链换条。
 	eng.home.Store(chain)
 	go b.homePump(eng, chain, chainCtx)
@@ -143,6 +160,7 @@ func (b *Backend) tryHomeNode(ctx context.Context, eng *warpEngine, node model.N
 		if eng.home.Load() == chain {
 			eng.home.Store(nil)
 		}
+		chain.shared.close()
 		chainCancel()
 		sess.Close()
 	}
@@ -205,13 +223,16 @@ func (b *Backend) StopHome() {
 		return
 	}
 	if home := eng.home.Swap(nil); home != nil {
+		home.shared.close() // 断开全部家宽共享连接
 		home.cancel()
 		home.sess.Close()
 		b.log("住宅链已断开，回纯 WARP 出口")
 	}
 }
 
-// homePump 家宽回包泵：trace 分流槽优先，其余 NAT 改写回账户地址写 TUN。
+// homePump 家宽回包泵：先查固定端口精确注册（trace/DNS/测速），
+// 再查共享栈端口池已分配端口，命中注入共享栈；其余 NAT 改写回
+// 账户地址写 TUN。只认已分配池端口，不偷 TUN 临时端口回包。
 func (b *Backend) homePump(eng *warpEngine, chain *homeChain, ctx context.Context) {
 	for {
 		pkt, err := chain.sess.Receive(ctx)
@@ -219,16 +240,20 @@ func (b *Backend) homePump(eng *warpEngine, chain *homeChain, ctx context.Contex
 			if eng.home.Load() == chain {
 				eng.home.Store(nil)
 				b.homeExit.Store("")
+				chain.shared.close() // 断开全部家宽共享连接
+				chain.cancel()
 				b.log("住宅链中断，已自动回纯 WARP 出口: %v", err)
 			}
 			return
 		}
 		if info, ok := parsePkt(pkt); ok && info.hasPorts {
-			chain.traceMu.Lock()
-			ep, port := chain.traceEP, chain.tracePort
-			chain.traceMu.Unlock()
-			if ep != nil && info.dstPort == port {
+			ep := chain.exactEndpoint(info.dstPort)
+			switch classifyInbound(ep != nil, chain.shared.ownsPort(info.dstPort)) {
+			case inboundExact:
 				injectPacket(ep, pkt)
+				continue
+			case inboundShared:
+				chain.shared.inject(pkt)
 				continue
 			}
 		}
@@ -243,19 +268,15 @@ func (b *Backend) homePump(eng *warpEngine, chain *homeChain, ctx context.Contex
 	}
 }
 
-// homeStack 建家宽侧 netstack 并登记 trace 分流槽。
+// homeStack 取家宽共享栈并登记固定端口精确分流；
+// cleanup 只注销分流、不拆栈（栈随链生命周期，见 StopHome/teardown）。
 func (b *Backend) homeStack(chain *homeChain, port uint16) (*stackSession, func(), error) {
-	sess, err := newStackSession(chain.homeIP, func(pkt []byte) {
-		_ = chain.sess.Inject(append([]byte(nil), pkt...))
-	})
+	sess, err := chain.shared.session()
 	if err != nil {
 		return nil, nil, err
 	}
-	clearSlot := chain.setTraceSlot(port, sess.ep)
-	return sess, func() {
-		clearSlot()
-		sess.close()
-	}, nil
+	clearSlot := chain.setExactSlot(port, sess.ep)
+	return sess, clearSlot, nil
 }
 
 // traceViaHome 经家宽实测出口 IP（本地端口 53199，超时 10s）。
