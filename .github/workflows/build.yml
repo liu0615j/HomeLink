@@ -98,7 +98,13 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload ${{ github.ref_name }} "HomeLink-Windows-${{ steps.ver.outputs.version }}.zip" "HomeLink-Windows-${{ steps.ver.outputs.version }}-Setup.exe" --clobber
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "家链 HomeLink $tag" --generate-notes
+          }
+          gh release upload $tag "HomeLink-Windows-${{ steps.ver.outputs.version }}.zip" "HomeLink-Windows-${{ steps.ver.outputs.version }}-Setup.exe" --clobber
 
   android:
     name: Android APK
@@ -185,4 +191,6 @@ jobs:
         if: steps.signingcheck.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" android-app/build/HomeLink-Android-*.apk --clobber
+        run: |
+          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --title "家链 HomeLink ${{ github.ref_name }}" --generate-notes || true
+          gh release upload "${{ github.ref_name }}" android-app/build/HomeLink-Android-*.apk --clobber
