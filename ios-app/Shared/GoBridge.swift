@@ -2,8 +2,10 @@ import Foundation
 import Iosbridge
 
 // Go 核心（gomobile XCFramework）的 Swift 封装。
-// 所有 Iosbridge* 调用都集中在这里：首次 macOS CI 编译若发现
-// gomobile 生成的命名与此处不一致，只改这个文件。
+// 所有 Iosbridge* 调用都集中在这里，命名已按 macOS CI 实际
+// 生成结果核对（run #5）：gomobile 为每个 Go 接口同时生成同名
+// ObjC 类与协议，Swift 导入时协议名自动加 Protocol 后缀
+// （如 IosbridgePacketHandlerProtocol），适配器须遵守带后缀的协议。
 // 约定与 Go 侧一致：返回 String 时空串 = 成功，非空 = 中文错误原因。
 enum GoBridge {
     static func version() -> String { IosbridgeVersion() }
@@ -69,7 +71,7 @@ enum GoBridge {
 }
 
 /// 引擎写出包的回调适配器（Go → Swift → packetFlow.writePackets）。
-final class PacketHandlerAdapter: NSObject, IosbridgePacketHandler {
+final class PacketHandlerAdapter: NSObject, IosbridgePacketHandlerProtocol {
     private let onPacket: (Data) -> Void
 
     init(_ onPacket: @escaping (Data) -> Void) {
@@ -83,7 +85,7 @@ final class PacketHandlerAdapter: NSObject, IosbridgePacketHandler {
 }
 
 /// Go 日志/进度事件回调适配器（JSON 字符串）。
-final class EventHandlerAdapter: NSObject, IosbridgeEventHandler {
+final class EventHandlerAdapter: NSObject, IosbridgeEventHandlerProtocol {
     private let onEvent: (String) -> Void
 
     init(_ onEvent: @escaping (String) -> Void) {
