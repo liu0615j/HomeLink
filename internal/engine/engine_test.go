@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -307,5 +309,116 @@ func TestModeStatusUnverifiedTakeover(t *testing.T) {
 	if st["sysProxyVerified"] != false || st["kernelRunning"] != false {
 		t.Errorf("status 应暴露实际接管状态: verified=%v kernel=%v",
 			st["sysProxyVerified"], st["kernelRunning"])
+	}
+}
+
+func TestConnectAcceptedTrueDialOverridesDelay(t *testing.T) {
+	// 真机回归：真拨 HTTP 204 通、delay/trace/浏览未过，也必须算连通。
+	if !connectAccepted(false, false, true) {
+		t.Fatal("真拨 204 通应算连通，delay 失败不许否决")
+	}
+	if !connectAccepted(true, false, false) || !connectAccepted(false, true, false) {
+		t.Fatal("trace 或浏览任一通应算连通")
+	}
+	if connectAccepted(false, false, false) {
+		t.Fatal("全不通不应算连通")
+	}
+	if !trueDialOK(204, nil) || !trueDialOK(200, nil) || trueDialOK(403, nil) || trueDialOK(204, context.DeadlineExceeded) {
+		t.Fatal("trueDialOK 只认 200/204 且无错误")
+	}
+}
+
+func TestVerifyOrderDelayOKFirstThenIPv6Failed(t *testing.T) {
+	// 测速通的端点优先真验证；delay 失败的 IPv6 H3 排在快照 IPv4 前。
+	results := []delayResult{
+		{Name: "优选快照·H3 188.114.96.1:443"},
+		{Name: "IPv6·H3 [2602:fc59:20:64::a29f:c602]:443"},
+		{Name: "IPv6·H3 [2a01:4f9:c010:3f02:64::a29f:c702]:443", Delay: 1476, OK: true},
+		{Name: "投稿中继·H2 47.236.6.10:8883（第三方）"},
+		{Name: "IPv6·H2 [2602:fc59:b0:64::a29f:c602]:443"},
+	}
+	order := verifyOrder(results)
+	if order[0].Name != "IPv6·H3 [2a01:4f9:c010:3f02:64::a29f:c702]:443" {
+		t.Fatalf("delay 通的应最先验证: %v", order[0].Name)
+	}
+	if order[1].Name != "IPv6·H3 [2602:fc59:20:64::a29f:c602]:443" {
+		t.Fatalf("delay 失败的 IPv6 H3 应次优先真拨: %v", order[1].Name)
+	}
+	if order[len(order)-1].Name != "优选快照·H3 188.114.96.1:443" {
+		t.Fatalf("快照 IPv4 应最后: %v", order[len(order)-1].Name)
+	}
+}
+
+func TestVerifyOrderViaAltH2First(t *testing.T) {
+	results := []delayResult{
+		{Name: "IPv6·H3 [2602:fc59:20:64::a29f:c602]:443·经本地代理", Delay: 100, OK: true},
+		{Name: "IPv6·H2 [2602:fc59:20:64::a29f:c602]:443·经本地代理"},
+		{Name: "优选快照·H2 188.114.96.1:443·经本地代理", Delay: 50, OK: true},
+	}
+	order := verifyOrderViaAlt(results)
+	if protoOfName(order[0].Name) != "h2" || protoOfName(order[1].Name) != "h2" {
+		t.Fatalf("经本地代理应 H2 优先: %v %v", order[0].Name, order[1].Name)
+	}
+	if protoOfName(order[2].Name) != "h3" {
+		t.Fatalf("H3 变体应排后: %v", order[2].Name)
+	}
+}
+
+func TestProbeLocalProxyProtocols(t *testing.T) {
+	// 假 socks5：回 NO-AUTH 选中。
+	socksLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socksLn.Close()
+	go func() {
+		for {
+			c, err := socksLn.Accept()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, 3)
+			_, _ = io.ReadFull(c, buf)
+			_, _ = c.Write([]byte{0x05, 0x00})
+			c.Close()
+		}
+	}()
+	if got := probeLocalProxy(socksLn.Addr().(*net.TCPAddr).Port); got != "socks5" {
+		t.Errorf("socks5 握手应识别为 socks5，得 %q", got)
+	}
+	// 假 HTTP 代理：对绝对 URI 回 204。
+	httpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer httpLn.Close()
+	go func() {
+		for {
+			c, err := httpLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 4096)
+				n, _ := c.Read(buf)
+				if strings.Contains(string(buf[:n]), "GET http://") {
+					_, _ = c.Write([]byte("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"))
+				}
+			}(c)
+		}
+	}()
+	if got := probeLocalProxy(httpLn.Addr().(*net.TCPAddr).Port); got != "http" {
+		t.Errorf("HTTP 代理应识别为 http，得 %q", got)
+	}
+	// 没人监听的端口不是代理。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	if got := probeLocalProxy(port); got != "" {
+		t.Errorf("无监听端口应返回空，得 %q", got)
 	}
 }

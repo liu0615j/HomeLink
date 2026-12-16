@@ -19,6 +19,12 @@ import (
 // 国家变/缺家宽/点选不在配置内则停旧重建，尽量保留已选端点。
 // homeCC 为空表示不需要家宽条目。
 func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP string) error {
+	return a.ensureKernelForce(ctx, gen, homeCC, pinnedIP, false)
+}
+
+// ensureKernelForce 同 ensureKernel，force 时即使内核在跑也重建配置
+// （本地代理刚打开、配置里还没有经本地代理变体时用）。
+func (a *App) ensureKernelForce(ctx context.Context, gen uint64, homeCC, pinnedIP string, force bool) error {
 	a.mu.Lock()
 	running := a.kernel.Running()
 	cfgCC := a.cfgHomeCC
@@ -32,7 +38,7 @@ func (a *App) ensureKernel(ctx context.Context, gen uint64, homeCC, pinnedIP str
 		}
 	}
 	a.mu.Unlock()
-	if running && hasMasque && (homeCC == "" || cfgCC == homeCC) && pinnedIn {
+	if !force && running && hasMasque && (homeCC == "" || cfgCC == homeCC) && pinnedIn {
 		return nil
 	}
 
@@ -333,7 +339,12 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 	}
 
 	var allResults []delayResult
-	for wave := 0; wave < 3 && len(cands) > 0; wave++ {
+	verifiedNames := map[string]bool{}
+	// 最多 6 波、每波 16 条。raceDelay 首个成功后只等 grace 窗口，
+	// 没测完的（排名里显示「未测」）不能就此丢弃：放回队首下一波
+	// 继续测。真验证按 verifyOrder：delay 通的优先，delay 失败的
+	// 按 IPv6 H3 优先逐个真拨，每波最多验 6 条。
+	for wave := 0; wave < 6 && len(cands) > 0; wave++ {
 		n := 16
 		if len(cands) < n {
 			n = len(cands)
@@ -362,31 +373,75 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 		if !a.alive(gen, ctx) {
 			return ctx.Err()
 		}
-		// 活端点 H3/H2 交错，最多真验证 3 条
-		alive := interleaveProto(results)
+		tested := map[string]bool{}
+		for _, r := range results {
+			tested[r.Name] = true
+		}
+		var untested []warp.Candidate
+		for _, c := range batch {
+			if !tested[c.Name] {
+				untested = append(untested, c)
+			}
+		}
+		if len(untested) > 0 {
+			cands = append(untested, cands...)
+		}
 		verified := 0
-		for _, r := range alive {
-			if verified >= 3 {
+		for _, r := range verifyOrder(results) {
+			if verified >= 6 {
 				break
 			}
+			if verifiedNames[r.Name] {
+				continue
+			}
+			verifiedNames[r.Name] = true
 			verified++
 			a.setWarpProgress(gen, 88, "真流量验证端点…")
 			if a.verifyEndpoint(ctx, r.Name, homeOn) {
 				a.finalizeWarp(gen, r.Name, r.Delay)
 				return nil
 			}
-			a.addProbeDiag(r.Name + "：delay 通但真流量不通，换下一条")
+			if r.OK {
+				a.addProbeDiag(r.Name + "：delay 通但真流量不通，换下一条")
+			} else {
+				a.addProbeDiag(r.Name + "：delay 与真拨都不通，换下一条")
+			}
 			if !a.alive(gen, ctx) {
 				return ctx.Err()
 			}
 		}
 	}
 
-	// 直连全败：探测到本地代理/机场前置时，自动改走经本地代理拨
-	// MASQUE 端点（dialer-proxy 变体），不用用户手动折腾。
+	// 直连全败：改走本地代理/机场前置拨 MASQUE 端点。配置里的
+	// alt 是建内核时探测的，用户可能刚打开本地代理软件：先清缓存
+	// 重新探测，alt 变了就重建内核补上经本地代理变体再试。
 	a.mu.Lock()
 	altNames := append([]string(nil), a.altNames...)
 	a.mu.Unlock()
+	if a.alive(gen, ctx) {
+		a.invalidateAltCache()
+		freshAlt := a.altFronts(ctx)
+		freshNames := make([]string, 0, len(freshAlt))
+		for _, e := range freshAlt {
+			freshNames = append(freshNames, e.Name)
+		}
+		if len(freshNames) > 0 && !sameStringSet(freshNames, altNames) {
+			a.addProbeDiag("重新探测到本地代理/前置（" + strings.Join(freshNames, "、") + "），重建内核补经本地代理变体")
+			if err := a.ensureKernelForce(ctx, gen, "", "", true); err == nil {
+				a.mu.Lock()
+				altNames = append([]string(nil), a.altNames...)
+				eps = a.cfgEps
+				a.mu.Unlock()
+			} else {
+				a.addProbeDiag("为本地代理重建内核失败：" + err.Error())
+			}
+		}
+	}
+	if len(altNames) > 0 {
+		a.addProbeDiag("检测到本地代理/前置：" + strings.Join(altNames, "、"))
+	} else {
+		a.addProbeDiag("未检测到本地代理（已探测常见端口与系统代理设置指向的本机端口）")
+	}
 	if len(altNames) > 0 && a.alive(gen, ctx) {
 		if a.tryWarpViaAlt(ctx, gen, eps, pref, manual, lastGood, homeOn, altNames) {
 			return nil
@@ -396,16 +451,35 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 		}
 	}
 
-	// 全败：逐条真拨号诊断
-	a.setWarpProgress(gen, 92, "端点全不通，逐条诊断中…")
+	// 全败前最后一轮真拨：没验过的候选按优先序逐个真拨 HTTP 204，
+	// 通了就直接连通（delay 失败不否决真拨成功）。
+	a.setWarpProgress(gen, 92, "逐条真拨号确认中…")
 	var diagNames []string
-	for _, c := range warp.PlanCandidates(eps, pref, manual, lastGood) {
-		diagNames = append(diagNames, c.Name)
-		if len(diagNames) >= 4 {
-			break
+	seenDiag := map[string]bool{}
+	for _, r := range verifyOrder(allResults) {
+		if !verifiedNames[r.Name] && !seenDiag[r.Name] {
+			seenDiag[r.Name] = true
+			diagNames = append(diagNames, r.Name)
 		}
 	}
-	diagLines := a.diagnoseFronts(ctx, diagNames)
+	for _, c := range warp.PlanCandidates(eps, pref, manual, lastGood) {
+		if !verifiedNames[c.Name] && !seenDiag[c.Name] {
+			seenDiag[c.Name] = true
+			diagNames = append(diagNames, c.Name)
+		}
+	}
+	sort.SliceStable(diagNames, func(i, j int) bool {
+		return failedPriority(diagNames[i]) < failedPriority(diagNames[j])
+	})
+	diagLines, okName := a.diagnoseFronts(ctx, diagNames)
+	if okName != "" && a.alive(gen, ctx) {
+		// 真拨已通：切组确认后连通接管，不许再报「所有端点都连不通」。
+		if a.verifyEndpoint(ctx, okName, homeOn) {
+			a.finalizeWarp(gen, okName, 0)
+			return nil
+		}
+		a.addProbeDiag(okName + "：诊断真拨通但切组后复验未过")
+	}
 	a.mu.Lock()
 	probeErr := a.lastProbeErr
 	a.mu.Unlock()
@@ -422,89 +496,220 @@ func (a *App) pickWarp(ctx context.Context, gen uint64) error {
 	}
 	_ = ctrl
 	if len(altNames) > 0 {
-		return fmt.Errorf("所有端点都连不通（%s），经本地代理（%s）拨也失败。请确认本地代理本身能打开国外网站，或刷新端点换一批、导入备份密钥后重试",
-			probeErr, altNames[0])
+		return fmt.Errorf("直连端点都连不通（%s）；检测到本地代理/前置（%s），经它拨 WARP 也失败。请确认本地代理本身能打开国外网站，或在设置里填它的端口/机场订阅，或刷新端点换一批、导入备份密钥后重试",
+			probeErr, strings.Join(altNames, "、"))
 	}
-	return fmt.Errorf("所有端点都连不通（%s）。请先打开本地代理软件（或在设置里填机场订阅）再重试，HomeLink 会自动经它拨 WARP 端点；也可刷新端点换一批、导入备份密钥",
+	return fmt.Errorf("直连端点都连不通（%s）；未检测到本地代理（已探测常见端口与系统代理设置）。请先打开本地代理软件再重试（HomeLink 会自动经它拨 WARP 端点），或在设置里填本地代理端口/机场订阅，或刷新端点换一批、导入备份密钥",
 		probeErr)
 }
 
-// tryWarpViaAlt 直连全败后的本地代理前置回退：先选最快 alt 前置，
-// 再竞速「经本地代理」MASQUE 变体（H2/TCP 优先，socks 转发更稳），
-// 真流量验证通过才算连通。成功返回 true。
-func (a *App) tryWarpViaAlt(ctx context.Context, gen uint64, eps []model.Endpoint, pref, manual, lastGood string, homeOn bool, altNames []string) bool {
-	a.setWarpProgress(gen, 90, "直连不通，改走本地代理前置拨 WARP 端点…")
-	a.addProbeDiag("WARP 直连端点全不通，改走本地代理前置（" + altNames[0] + "）拨号")
-	ctrl := a.kernel.Control()
-	// 选最快 alt 前置进本地前置组。
-	if results := a.raceDelay(ctx, altNames, 5*time.Second, 250*time.Millisecond, 16, nil); len(results) > 0 {
-		best, bestDelay := "", 0
-		for _, r := range results {
-			if r.OK && (best == "" || r.Delay < bestDelay) {
-				best, bestDelay = r.Name, r.Delay
-			}
-		}
-		if best != "" {
-			sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			_ = ctrl.Select(sctx, kernel.GroupAlt, best)
-			cancel()
-		}
-	}
-	if !a.alive(gen, ctx) {
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) {
 		return false
 	}
-	// 变体候选：H2 在前、H3 在后，各取计划顺序，最多 16 条。
+	seen := map[string]bool{}
+	for _, x := range a {
+		seen[x] = true
+	}
+	for _, x := range b {
+		if !seen[x] {
+			return false
+		}
+	}
+	return true
+}
+
+// tryWarpViaAlt 直连全败后的本地代理前置回退：逐个 alt 前置尝试
+// （delay 通的优先，delay 失败的也不直接放弃），竞速「经本地代理」
+// MASQUE 变体，H2/TCP 优先真验证，delay 失败的变体也逐个真拨。
+// 成功返回 true。
+func (a *App) tryWarpViaAlt(ctx context.Context, gen uint64, eps []model.Endpoint, pref, manual, lastGood string, homeOn bool, altNames []string) bool {
+	a.setWarpProgress(gen, 90, "直连不通，改走本地代理前置拨 WARP 端点…")
+	a.addProbeDiag("WARP 直连端点全不通，改走本地代理/前置（" + strings.Join(altNames, "、") + "）拨号")
+	ctrl := a.kernel.Control()
+	// alt 顺序：delay 通的按延迟在前，失败/未测的排后逐个试。
+	altResults := a.raceDelay(ctx, altNames, 5*time.Second, 250*time.Millisecond, 16, nil)
+	altOrder := verifyOrder(altResults)
+	seenAlt := map[string]bool{}
+	for _, r := range altOrder {
+		seenAlt[r.Name] = true
+	}
+	for _, name := range altNames {
+		if !seenAlt[name] {
+			altOrder = append(altOrder, delayResult{Name: name})
+		}
+	}
+	// 变体候选：H2 在前（TCP，本地代理转发稳）、H3 在后，各取计划
+	// 顺序，H2 最多 16 条、H3 最多 8 条。
 	cands := warp.PlanCandidates(eps, pref, manual, lastGood)
 	var viaNames []string
 	for _, proto := range []string{"H2", "H3"} {
+		limit := 16
+		if proto == "H3" {
+			limit = 8
+		}
+		count := 0
 		for _, c := range cands {
-			if c.Proto == proto && len(viaNames) < 16 {
+			if c.Proto == proto && count < limit {
 				viaNames = append(viaNames, kernel.ViaAltName(c.Name))
+				count++
 			}
 		}
 	}
 	if len(viaNames) == 0 {
 		return false
 	}
-	results := a.raceDelay(ctx, viaNames, 6*time.Second, 250*time.Millisecond, 16, nil)
-	var alive []delayResult
-	for _, r := range results {
-		if r.OK {
-			alive = append(alive, r)
-		}
-	}
-	sort.Slice(alive, func(i, j int) bool { return alive[i].Delay < alive[j].Delay })
-	for i, r := range alive {
+	for i, alt := range altOrder {
 		if i >= 3 || !a.alive(gen, ctx) {
 			break
 		}
-		a.setWarpProgress(gen, 94, "真流量验证经本地代理的端点…")
-		if a.verifyEndpoint(ctx, r.Name, homeOn) {
-			a.finalizeWarp(gen, r.Name, r.Delay)
-			a.mu.Lock()
-			a.modeNote = "WARP 直连不通，已改走本地代理前置拨号（" + altNames[0] + "）"
-			a.mu.Unlock()
-			return true
+		sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		if err := ctrl.Select(sctx, kernel.GroupAlt, alt.Name); err != nil {
+			cancel()
+			a.addProbeDiag("切本地前置组到 " + alt.Name + " 失败：" + err.Error())
+			continue
 		}
-		a.addProbeDiag(r.Name + "：经本地代理 delay 通但真流量不通，换下一条")
+		cancel()
+		if alt.OK {
+			a.addProbeDiag(fmt.Sprintf("经本地代理 %s（delay %dms）拨 WARP 端点", alt.Name, alt.Delay))
+		} else {
+			a.addProbeDiag("本地代理 " + alt.Name + " delay 未通，仍尝试经它真拨 WARP 端点")
+		}
+		results := a.raceDelay(ctx, viaNames, 6*time.Second, 250*time.Millisecond, 16, nil)
+		tested := map[string]bool{}
+		for _, r := range results {
+			tested[r.Name] = true
+		}
+		for _, name := range viaNames {
+			if !tested[name] {
+				results = append(results, delayResult{Name: name})
+			}
+		}
+		verified := 0
+		for _, r := range verifyOrderViaAlt(results) {
+			if verified >= 6 || !a.alive(gen, ctx) {
+				break
+			}
+			verified++
+			a.setWarpProgress(gen, 94, "真流量验证经本地代理的端点…")
+			if a.verifyEndpoint(ctx, r.Name, homeOn) {
+				a.finalizeWarp(gen, r.Name, r.Delay)
+				a.mu.Lock()
+				a.modeNote = "WARP 直连不通，已改走本地代理前置拨号（" + alt.Name + "）"
+				a.mu.Unlock()
+				return true
+			}
+			a.addProbeDiag(r.Name + "：经本地代理 " + alt.Name + " 真流量不通，换下一条")
+		}
 	}
 	return false
 }
 
-// verifyEndpoint 切组后真流量探活。
+// verifyEndpoint 切组后真流量验证。连接阶段任一真流量证据通即算
+// 连通（见 connectAccepted）：trace/浏览并行测，都不通再真拨 HTTP 204。
+// 注意 cp.cloudflare.com 规则固定走前置测速组，必须把该组也切到
+// 目标端点，否则浏览验证测的是测速组里残留的旧端点（多半是被重置
+// 的快照 IPv4），会把好端点误判为不通——v6 真机就是这样全灭的。
 func (a *App) verifyEndpoint(ctx context.Context, name string, homeOn bool) bool {
 	ctrl := a.kernel.Control()
 	sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	if err := ctrl.Select(sctx, kernel.GroupWarp, name); err != nil {
+		a.addProbeDiag(name + "：切 WARP 组失败 " + err.Error())
 		return false
 	}
 	_ = ctrl.Select(sctx, kernel.GroupFront, name)
+	_ = ctrl.Select(sctx, kernel.GroupFrontTest, name)
 	if !homeOn {
 		_ = ctrl.Select(sctx, kernel.GroupExit, kernel.GroupWarp)
 	}
-	// trace 通还要浏览路径通（域名 DNS+TLS+HTTP），否则不算连通。
-	return a.probeTraffic(ctx) && a.browseProbe(ctx)
+	traceCh := make(chan bool, 1)
+	browseCh := make(chan bool, 1)
+	go func() { traceCh <- a.probeTraffic(ctx) }()
+	go func() { browseCh <- a.browseProbe(ctx) }()
+	traceOK, browseOK := <-traceCh, <-browseCh
+	if connectAccepted(traceOK, browseOK, false) {
+		if traceOK && !browseOK {
+			a.addProbeDiag(name + "：隧道真流量通、浏览验证未过，先连通接管，自检会修复浏览路径")
+		}
+		return true
+	}
+	code, err := a.trueDialProbe(ctx, name)
+	if connectAccepted(false, false, trueDialOK(code, err)) {
+		a.addProbeDiag(fmt.Sprintf("%s：真拨号通（HTTP %d），trace/浏览验证未过不否决，先连通接管", name, code))
+		return true
+	}
+	return false
+}
+
+// failedPriority delay 失败候选的真拨优先序：IPv6 H3 最先（真机证据：
+// IPv6 H3 真拨通、快照 IPv4 全被重置），快照最后，别浪费时间。
+func failedPriority(name string) int {
+	snapshot := strings.Contains(name, "优选快照")
+	relay := strings.Contains(name, "投稿中继")
+	v6 := strings.Contains(name, "IPv6") || strings.Contains(name, "[")
+	h2 := protoOfName(name) == "h2"
+	switch {
+	case snapshot:
+		return 6
+	case v6 && !h2:
+		return 0
+	case v6 && h2:
+		return 1
+	case relay && !h2:
+		return 2
+	case relay && h2:
+		return 3
+	case !h2:
+		return 4
+	default:
+		return 5
+	}
+}
+
+// verifyOrder 真验证顺序：delay 通的（H3/H2 交错、按延迟）最先；
+// delay 失败的不直接丢弃，按 failedPriority 排在其后逐个真拨——
+// delay 测速（并发 16 条抢握手、HTTPS trace、4 秒超时）失败不等于
+// 端点不通，真机出现过 delay 全败但真拨 HTTP 204 通。
+func verifyOrder(results []delayResult) []delayResult {
+	out := interleaveProto(results)
+	var failed []delayResult
+	for _, r := range results {
+		if !r.OK {
+			failed = append(failed, r)
+		}
+	}
+	sort.SliceStable(failed, func(i, j int) bool {
+		return failedPriority(failed[i].Name) < failedPriority(failed[j].Name)
+	})
+	return append(out, failed...)
+}
+
+// verifyOrderViaAlt 经本地代理时的真验证顺序：H2（TCP）优先——
+// 本地代理的 socks UDP 转发常不可用、HTTP 代理根本没有 UDP，
+// H3 变体多半拨不通；同协议内 delay 通的按延迟、失败的按优先序。
+func verifyOrderViaAlt(results []delayResult) []delayResult {
+	var out []delayResult
+	for _, proto := range []string{"h2", "h3"} {
+		var alive, failed []delayResult
+		for _, r := range results {
+			if protoOfName(r.Name) != proto {
+				continue
+			}
+			if r.OK {
+				alive = append(alive, r)
+			} else {
+				failed = append(failed, r)
+			}
+		}
+		sort.Slice(alive, func(i, j int) bool { return alive[i].Delay < alive[j].Delay })
+		sort.SliceStable(failed, func(i, j int) bool {
+			return failedPriority(failed[i].Name) < failedPriority(failed[j].Name)
+		})
+		out = append(out, alive...)
+		out = append(out, failed...)
+	}
+	return out
 }
 
 func interleaveProto(results []delayResult) []delayResult {

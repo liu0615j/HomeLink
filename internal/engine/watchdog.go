@@ -67,7 +67,11 @@ func (a *App) guardTickLocked() {
 	a.guardTick++
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if !(a.probeTraffic(ctx) && a.browseProbe(ctx)) { // trace+真实浏览都通才算活
+	// trace 与浏览任一通就算隧道活着：浏览目标被墙/DNS 抖动时不许
+	// 把好连接拆掉重选（浏览不通由自检修复处理）。两者都不通才计失败。
+	traceOK := a.probeTraffic(ctx)
+	browseOK := a.browseProbe(ctx)
+	if !connectAccepted(traceOK, browseOK, false) {
 		a.mu.Lock()
 		a.warpFailStreak++
 		a.homeFailStreak++

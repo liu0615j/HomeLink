@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -13,9 +14,15 @@ import (
 	"time"
 
 	"homelink/internal/kernel"
+	"homelink/internal/platform"
 )
 
-var commonLocalPorts = []int{7890, 7897, 10808, 10809, 20171, 33210, 1080, 8080, 8888, 1086, 8118, 7891, 7892}
+// commonLocalPorts 常见本地代理端口：Clash/mihomo 系 7890/7897/7891/7892/7893/7899、
+// v2rayN 系 10808/10809/10800/10801、sing-box/nekoray 2080/2081、
+// Hiddify 12334、v2rayA 20170/20171、通用 socks/http 1080/1086/8080/8888/8118/18080。
+// 只是候选清单，是否真代理、什么协议由 probeLocalProxy 实测判定；
+// 系统代理设置里读到的真实端口排在这些前面。
+var commonLocalPorts = []int{7890, 7897, 10808, 10809, 2080, 2081, 12334, 20171, 20170, 33210, 10800, 10801, 7891, 7892, 7893, 7899, 1080, 1086, 8080, 8888, 8118, 18080}
 
 // altFronts 返回本地代理 + 机场订阅两类 alt 前置（结果缓存防轮询卡顿）。
 func (a *App) altFronts(ctx context.Context) []kernel.AltEntry {
@@ -35,7 +42,56 @@ func (a *App) altFronts(ctx context.Context) []kernel.AltEntry {
 	return out
 }
 
-// localFronts 并行探测本机常见代理端口（用户指定排最前，300ms，排除自家端口）。
+// invalidateAltCache 清掉 alt/本地代理探测缓存，强制重新探测
+// （用户刚打开本地代理软件时，10 秒缓存会让回退误判没检测到）。
+func (a *App) invalidateAltCache() {
+	a.mu.Lock()
+	a.altCache, a.localCache = nil, nil
+	a.mu.Unlock()
+}
+
+// probeLocalProxy 实测本机端口的代理协议：先试 socks5 握手，
+// 不行再试 HTTP 代理请求。返回 "socks5"/"http"/""（不是代理）。
+// 只看 TCP 能连通就一律当 socks5 是错的：HTTP-only 端口按 socks5
+// 拨必然失败，普通服务端口也会被误报成代理。
+func probeLocalProxy(port int) string {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	if conn, err := net.DialTimeout("tcp", addr, 400*time.Millisecond); err == nil {
+		_ = conn.SetDeadline(time.Now().Add(600 * time.Millisecond))
+		_, werr := conn.Write([]byte{0x05, 0x01, 0x00}) // VER, NMETHODS, NO-AUTH
+		buf := make([]byte, 2)
+		_, rerr := io.ReadFull(conn, buf)
+		conn.Close()
+		if werr == nil && rerr == nil && buf[0] == 0x05 && buf[1] == 0x00 {
+			return "socks5"
+		}
+	}
+	if conn, err := net.DialTimeout("tcp", addr, 400*time.Millisecond); err == nil {
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(1500 * time.Millisecond))
+		_, werr := fmt.Fprintf(conn, "GET http://cp.cloudflare.com/generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nConnection: close\r\n\r\n")
+		if werr != nil {
+			return ""
+		}
+		line, rerr := bufio.NewReader(conn).ReadString('\n')
+		if rerr != nil {
+			return ""
+		}
+		// HTTP 代理会回 204/200（通）或 407/403/502（是代理但没通/要认证）；
+		// 普通 Web 服务对绝对 URI 多半回 400/404，不认。
+		for _, code := range []string{" 204", " 200", " 407", " 403", " 502"} {
+			if strings.HasPrefix(line, "HTTP/") && strings.Contains(line, code) {
+				return "http"
+			}
+		}
+	}
+	return ""
+}
+
+// localFronts 并行探测本机代理端口：用户指定与系统代理设置里的
+// 真实端口排最前，其后常见端口；排除自家端口。协议实测判定，
+// 不是代理的端口不生成条目（用户指定端口除外，探不出协议也按
+// socks5+http 两条生成，交给 delay/真拨筛选）。
 func (a *App) localFronts() []kernel.AltEntry {
 	a.mu.Lock()
 	if time.Since(a.localCacheAt) < 10*time.Second && a.localCache != nil {
@@ -48,19 +104,23 @@ func (a *App) localFronts() []kernel.AltEntry {
 
 	ports := []int{}
 	seen := map[int]bool{}
-	if userPort > 0 {
-		ports = append(ports, userPort)
-		seen[userPort] = true
-	}
-	for _, p := range commonLocalPorts {
-		if !seen[p] && p != mixed {
+	addPort := func(p int) {
+		if p > 0 && p != mixed && !seen[p] {
 			ports = append(ports, p)
 			seen[p] = true
 		}
 	}
+	addPort(userPort)
+	for _, p := range platform.SystemProxyLoopbackPorts(fmt.Sprintf("127.0.0.1:%d", mixed)) {
+		addPort(p)
+	}
+	for _, p := range commonLocalPorts {
+		addPort(p)
+	}
 	type hit struct {
-		idx  int
-		port int
+		idx   int
+		port  int
+		proto string
 	}
 	hits := make(chan hit, len(ports))
 	var wg sync.WaitGroup
@@ -68,10 +128,8 @@ func (a *App) localFronts() []kernel.AltEntry {
 		wg.Add(1)
 		go func(i, p int) {
 			defer wg.Done()
-			conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p), 300*time.Millisecond)
-			if err == nil {
-				conn.Close()
-				hits <- hit{i, p}
+			if proto := probeLocalProxy(p); proto != "" {
+				hits <- hit{i, p, proto}
 			}
 		}(i, p)
 	}
@@ -83,10 +141,30 @@ func (a *App) localFronts() []kernel.AltEntry {
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].idx < found[j].idx })
 	out := make([]kernel.AltEntry, 0, len(found))
+	foundUser := false
 	for _, h := range found {
+		if h.port == userPort {
+			foundUser = true
+		}
 		name := fmt.Sprintf("本地代理-%d", h.port)
+		udp := "true"
+		if h.proto == "http" {
+			udp = "false" // HTTP 代理没有 UDP，H3 变体拨不通、H2 可以
+		}
 		out = append(out, kernel.AltEntry{Name: name, YAML: fmt.Sprintf(
-			"name: %s\ntype: socks5\nserver: 127.0.0.1\nport: %d\nudp: true\n", name, h.port)})
+			"name: %s\ntype: %s\nserver: 127.0.0.1\nport: %d\nudp: %s\n", name, h.proto, h.port, udp)})
+	}
+	if userPort > 0 && !foundUser {
+		// 用户明确填的端口探不出协议（可能要认证/暂时没开）：两条都生成。
+		for _, proto := range []string{"socks5", "http"} {
+			name := fmt.Sprintf("本地代理-%d-%s", userPort, proto)
+			udp := "true"
+			if proto == "http" {
+				udp = "false"
+			}
+			out = append([]kernel.AltEntry{{Name: name, YAML: fmt.Sprintf(
+				"name: %s\ntype: %s\nserver: 127.0.0.1\nport: %d\nudp: %s\n", name, proto, userPort, udp)}}, out...)
+		}
 	}
 	a.mu.Lock()
 	a.localCache, a.localCacheAt = out, time.Now()

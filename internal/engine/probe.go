@@ -357,29 +357,61 @@ func (a *App) downloadMbps(ctx context.Context, name string) float64 {
 	return float64(n) * 8 / elapsed / 1e6
 }
 
-// diagnoseFronts delay 全挂时逐条真拨号诊断：取代表性 4 条切前置测速组
-// 请求 generate_204，翻译内核日志 error 段。
-func (a *App) diagnoseFronts(ctx context.Context, names []string) []string {
-	if len(names) > 4 {
-		names = names[:4]
-	}
+// connectAccepted 连接阶段的连通判定：trace（IP 字面量 HTTPS）、
+// 浏览（域名 DNS+TLS+HTTPS）、真拨 HTTP 204 三者任一通，都已证明
+// 隧道能出网。delay 只是测速排序手段，失败不许否决真拨成功；
+// 浏览路径若仍不通，接管后由自检修复/切出口处理，不在连接阶段全灭。
+func connectAccepted(traceOK, browseOK, trueDialOK bool) bool {
+	return traceOK || browseOK || trueDialOK
+}
+
+// trueDialProbe 真拨号验证一条端点：切前置测速组（cp.cloudflare.com
+// 规则固定走该组），经本地混合端口请求 HTTP generate_204。
+// 返回 HTTP 状态码；200/204 才算通（其他状态可能是劫持/拦截页）。
+func (a *App) trueDialProbe(ctx context.Context, name string) (int, error) {
 	ctrl := a.kernel.Control()
-	var lines []string
+	sctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	err := ctrl.Select(sctx, kernel.GroupFrontTest, name)
+	cancel()
+	if err != nil {
+		return 0, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(cctx, http.MethodGet, "http://cp.cloudflare.com/generate_204", nil)
+	resp, err := a.proxyClient(5 * time.Second).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+	resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+func trueDialOK(code int, err error) bool {
+	return err == nil && (code == 200 || code == 204)
+}
+
+// diagnoseFronts 逐条真拨号诊断。真拨通（HTTP 200/204）的端点直接
+// 作为可用端点返回（okName），调用方应据此连通，而不是只写进报错。
+func (a *App) diagnoseFronts(ctx context.Context, names []string) (lines []string, okName string) {
+	if len(names) > 6 {
+		names = names[:6]
+	}
 	for _, name := range names {
 		if ctx.Err() != nil {
 			break
 		}
-		if err := ctrl.Select(ctx, kernel.GroupFrontTest, name); err != nil {
-			lines = append(lines, name+"：切组失败 "+err.Error())
+		code, err := a.trueDialProbe(ctx, name)
+		if trueDialOK(code, err) {
+			lines = append(lines, fmt.Sprintf("%s：真拨号通（HTTP %d），delay 测速未通过不影响连通", name, code))
+			if okName == "" {
+				okName = name
+			}
 			continue
 		}
-		cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		req, _ := http.NewRequestWithContext(cctx, http.MethodGet, "http://cp.cloudflare.com/generate_204", nil)
-		resp, err := a.proxyClient(4 * time.Second).Do(req)
-		cancel()
 		if err == nil {
-			resp.Body.Close()
-			lines = append(lines, fmt.Sprintf("%s：真拨号通（HTTP %d），但 delay 测速未通过", name, resp.StatusCode))
+			lines = append(lines, fmt.Sprintf("%s：真拨号返回 HTTP %d（非 204，可能被拦截）", name, code))
 			continue
 		}
 		lines = append(lines, name+"："+translateDialError(err.Error())+"（原文："+truncate(err.Error(), 160)+"）")
@@ -387,7 +419,7 @@ func (a *App) diagnoseFronts(ctx context.Context, names []string) []string {
 	for _, l := range lines {
 		a.addProbeDiag(l)
 	}
-	return lines
+	return lines, okName
 }
 
 func translateDialError(s string) string {
