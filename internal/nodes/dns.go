@@ -13,16 +13,17 @@ import (
 	"time"
 )
 
-// 安卓纯 Go 解析器读不到系统 DNS 配置，会退回回环 53 端口导致
-// 解析全灭；这里在安卓模式下注入自定义解析器，桌面零变化。
+// 安卓/iOS 纯 Go 解析器读不到系统 DNS 配置，会退回回环 53 端口导致
+// 解析全灭；这里在移动模式下注入自定义解析器，桌面零变化。
 
 var dnsPort = 53 // 生产恒 53，测试可注入
 
 var (
-	dnsMu      sync.Mutex
-	dnsServers []string
-	dnsOrigin  string
-	dnsCounter atomic.Uint64
+	dnsMu       sync.Mutex
+	dnsServers  []string
+	dnsOrigin   string
+	dnsCounter  atomic.Uint64
+	installOnce sync.Once
 )
 
 // AndroidMode 判断是否安卓模式：编译目标为安卓，或 HL_DATA_DIR 非空
@@ -31,13 +32,26 @@ func AndroidMode() bool {
 	return runtime.GOOS == "android" || strings.TrimSpace(os.Getenv("HL_DATA_DIR")) != ""
 }
 
-// InstallAndroidDNS 在服务模式最早期调用；非安卓直接跳过。
+// MobileMode 判断是否移动模式（安卓或 iOS，或 HL_DATA_DIR 非空）。
+// iOS 扩展进程同样读不到系统 DNS 配置，需要自定义解析器。
+func MobileMode() bool {
+	return runtime.GOOS == "ios" || AndroidMode()
+}
+
+// InstallAndroidDNS 在服务模式最早期调用；非移动模式直接跳过。
+// 函数名是历史原因，iOS 同样适用。
 // 服务器优先取 HL_DNS（逗号分隔，非法丢弃，%zone 后缀先剥），
 // 为空则用公共兜底三台。
 func InstallAndroidDNS() {
-	if !AndroidMode() {
+	if !MobileMode() {
 		return
 	}
+	// 只装一次：重复调用（如 iOS 主 App/扩展多次 Configure）不换解析器，
+	// 避免与正在进行的请求竞态。
+	installOnce.Do(installMobileDNS)
+}
+
+func installMobileDNS() {
 	servers := parseDNSServers(os.Getenv("HL_DNS"))
 	origin := "壳传入"
 	if len(servers) == 0 {
@@ -55,7 +69,7 @@ func InstallAndroidDNS() {
 			return dialDNS(ctx, network, servers)
 		},
 	}
-	fmt.Fprintf(os.Stderr, "HomeLink: 安卓 DNS 解析器已启用（%s：%s）\n", origin, strings.Join(servers, ", "))
+	fmt.Fprintf(os.Stderr, "HomeLink: 移动 DNS 解析器已启用（%s：%s）\n", origin, strings.Join(servers, ", "))
 }
 
 func parseDNSServers(raw string) []string {
@@ -94,9 +108,9 @@ func dialDNS(ctx context.Context, network string, servers []string) (net.Conn, e
 	return nil, fmt.Errorf("全部 DNS 服务器拨号失败: %w", lastErr)
 }
 
-// DNSStatusLine 返回安卓 DNS 诊断行；非安卓或未安装返回空串。
+// DNSStatusLine 返回移动 DNS 诊断行；非移动模式或未安装返回空串。
 func DNSStatusLine() string {
-	if !AndroidMode() {
+	if !MobileMode() {
 		return ""
 	}
 	dnsMu.Lock()
