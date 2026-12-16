@@ -1,0 +1,71 @@
+name: Build HomeLink iOS (unsigned)
+
+# 手动触发的未签名编译检查：gomobile 打 Go 核心 + Xcode 编译主 App/扩展。
+# 不签名、不产出可安装包。tai 开通付费 Apple Developer 账号后，
+# 签名步骤按下方注释接入（证书/描述文件走 Secrets，绝不进仓库）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-unsigned:
+    name: iOS 未签名编译
+    runs-on: macos-14
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+
+      - name: 安装 gomobile 与 XcodeGen
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          brew install xcodegen
+
+      - name: gomobile 打 Go 核心 XCFramework
+        run: |
+          # ios.mod 副本承接 x/mobile/bind 依赖，不改仓库的 android.mod
+          cp android.mod ios.mod
+          cp android.sum ios.sum
+          export GOFLAGS="-modfile=ios.mod"
+          go get golang.org/x/mobile/bind@latest
+          mkdir -p ios-app/Frameworks
+          gomobile bind -target=ios -iosversion=15.0 \
+            -o ios-app/Frameworks/Iosbridge.xcframework \
+            ./internal/iosbridge
+
+      - name: 生成 Xcode 工程
+        working-directory: ios-app
+        run: xcodegen generate
+
+      - name: 未签名编译（主 App + PacketTunnel 扩展）
+        run: |
+          xcodebuild \
+            -project ios-app/HomeLink.xcodeproj \
+            -scheme HomeLink \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      # ---- 开通付费开发者账号后启用（现在不要取消注释）----
+      # 签名与分发需要的 Secrets（在仓库 Settings → Secrets 配置，
+      # 证书/描述文件本身绝不提交进仓库）：
+      #   APPLE_TEAM_ID                 开发者 Team ID
+      #   IOS_CERTIFICATE_P12_BASE64    分发证书 .p12 的 base64
+      #   IOS_CERTIFICATE_PASSWORD      .p12 密码
+      #   IOS_PROVISIONING_PROFILE_BASE64        主 App 描述文件 base64
+      #   IOS_TUNNEL_PROVISIONING_PROFILE_BASE64 扩展描述文件 base64
+      #   APP_STORE_CONNECT_KEY_ID / ISSUER_ID / PRIVATE_KEY（TestFlight 上传用）
+      # 步骤概要：导入证书到临时钥匙串 → 安装描述文件 →
+      # xcodebuild archive（手动签名，指定 Team 与两个描述文件）→
+      # xcodebuild -exportArchive 导出 IPA → 上传 TestFlight。
+      # App ID 需开启 Network Extensions（packet-tunnel-provider）
+      # 与 App Groups（group.com.liu0615j.homelink）两个 capability，
+      # 主 App 与扩展各一个 App ID/描述文件。
