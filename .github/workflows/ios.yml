@@ -35,6 +35,7 @@ jobs:
           cp android.sum ios.sum
           export GOFLAGS="-modfile=ios.mod"
           go get golang.org/x/mobile/bind@latest
+          go get -tool golang.org/x/mobile/cmd/gobind@latest
           mkdir -p ios-app/Frameworks
           gomobile bind -target=ios -iosversion=15.0 \
             -o ios-app/Frameworks/Iosbridge.xcframework \
