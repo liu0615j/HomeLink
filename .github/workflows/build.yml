@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   windows:
-    name: Windows 便携包
+    name: Windows 安装程序 + 便携包
     runs-on: windows-latest
     steps:
       - name: 拉取代码
@@ -29,7 +29,7 @@ jobs:
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $v = $env:GITHUB_REF -replace "refs/tags/", ""
           } else {
-            $v = "v1"
+            $v = "v8"
           }
           "version=$v" >> $env:GITHUB_OUTPUT
 
@@ -40,6 +40,12 @@ jobs:
           $url = "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip"
           Invoke-WebRequest -Uri $url -OutFile "internal/kernel/assets/mihomo-windows-amd64-compatible-v1.19.34.zip"
           Get-Item "internal/kernel/assets/mihomo-windows-amd64-compatible-v1.19.34.zip"
+
+      - name: 生成图标与版本信息资源（.syso，构建时生成不入库）
+        shell: pwsh
+        run: |
+          go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o cmd/homelink/resource_windows_amd64.syso cmd/homelink/versioninfo.json
+          Get-Item cmd/homelink/resource_windows_amd64.syso
 
       - name: 构建 家链.exe
         shell: pwsh
@@ -55,11 +61,31 @@ jobs:
           Compress-Archive -Path "家链.exe" -DestinationPath $zip -Force
           Get-Item $zip
 
+      - name: 构建安装程序（Inno Setup，桌面快捷方式 + 可卸载）
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "找不到 ISCC.exe，Inno Setup 安装失败" }
+          Write-Host "ISCC: $iscc"
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "installer\HomeLink.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC 构建安装程序失败，退出码 $LASTEXITCODE" }
+          Get-Item "HomeLink-Windows-${{ steps.ver.outputs.version }}-Setup.exe"
+
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: HomeLink-Windows-${{ steps.ver.outputs.version }}
-          path: HomeLink-Windows-*.zip
+          path: |
+            HomeLink-Windows-*.zip
+            HomeLink-Windows-*-Setup.exe
           if-no-files-found: error
 
       - name: 挂到 Release（仅标签构建）
@@ -67,7 +93,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload ${{ github.ref_name }} "HomeLink-Windows-${{ steps.ver.outputs.version }}.zip" --clobber
+        run: gh release upload ${{ github.ref_name }} "HomeLink-Windows-${{ steps.ver.outputs.version }}.zip" "HomeLink-Windows-${{ steps.ver.outputs.version }}-Setup.exe" --clobber
 
   android:
     name: Android APK
