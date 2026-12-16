@@ -1344,7 +1344,9 @@ function renderAuth(){
       (a.status==="subscription_expired"?"订阅已到期":"谷歌登录"));
     $("authModalText").textContent=authStatusText();
     $("authSubmit").style.display=(a.status==="pending"||a.status==="disabled"||a.status==="subscription_expired")?"none":"";
-    if(a.reason&&!$("authError").textContent)$("authError").textContent=a.reason;
+    // 上次登录失败原因要能盖掉先前填的通用提示；其他 reason 只在空时填，
+    // 免得轮询把点登录刚报的错误冲掉。
+    if(a.reason&&(a.reason.indexOf("上次谷歌登录没完成")===0||!$("authError").textContent))$("authError").textContent=a.reason;
   }
 }
 async function startGoogleLogin(){

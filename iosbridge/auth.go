@@ -19,7 +19,7 @@ import (
 const (
 	authCheckPeriod  = 2 * time.Minute
 	authCheckTimeout = 20 * time.Second
-	oauthPendingTTL  = 5 * time.Minute
+	oauthPendingTTL  = 15 * time.Minute // 与 engine 一致，给输密码/两步验证留足时间
 	// iOS OAuth 回跳：reversed client ID scheme（Info.plist 同步登记）。
 	iosRedirectURI = "com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si:/oauth2redirect"
 )

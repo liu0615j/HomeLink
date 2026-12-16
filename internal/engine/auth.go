@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"runtime"
@@ -22,8 +23,10 @@ import (
 const (
 	authCheckPeriod  = 2 * time.Minute
 	authCheckTimeout = 20 * time.Second
-	oauthPendingTTL  = 5 * time.Minute
-	androidRedirect  = "com.liu0615j.homelink:/oauth2redirect"
+	// 回跳有效期给足 15 分钟：用户可能要在系统浏览器里输密码、
+	// 做两步验证，5 分钟很容易超时导致回跳端口已关。
+	oauthPendingTTL = 15 * time.Minute
+	androidRedirect = "com.liu0615j.homelink:/oauth2redirect"
 )
 
 type pendingOAuth struct {
@@ -54,7 +57,39 @@ func (a *App) authState() auth.State {
 	if a.authMgr == nil {
 		return auth.State{Status: auth.StatusLoggedOut, Reason: "还没登录谷歌账号，请先登录"}
 	}
-	return a.authMgr.State()
+	st := a.authMgr.State()
+	// 最近一次登录失败原因只在未登录时顶替通用提示，让面板弹窗能
+	// 显示真实原因；pending/disabled/到期等正常状态的 reason 不动。
+	if !st.LoggedIn && st.Status == auth.StatusLoggedOut {
+		a.authMu.Lock()
+		lastErr := a.authLastError
+		a.authMu.Unlock()
+		if lastErr != "" {
+			st.Reason = "上次谷歌登录没完成：" + lastErr
+		}
+	}
+	return st
+}
+
+// recordAuthLoginError 记录最近一次登录失败原因并写日志。
+// err 必须已脱敏（auth 包的错误只含中文说明与谷歌错误码），
+// 绝不把 code/state/token/secret 拼进这里。
+func (a *App) recordAuthLoginError(err error) {
+	if err == nil {
+		return
+	}
+	a.authMu.Lock()
+	a.authLastError = err.Error()
+	a.authMu.Unlock()
+	if a.log != nil {
+		a.log.Logf("谷歌登录失败：%s", err.Error())
+	}
+}
+
+func (a *App) clearAuthLoginError() {
+	a.authMu.Lock()
+	a.authLastError = ""
+	a.authMu.Unlock()
 }
 
 // authError 未登录/待同意/被停用/到期时返回中文原因，已同意返回 nil。
@@ -140,6 +175,7 @@ func (a *App) beginAuthLogin() (string, error) {
 	a.authMu.Lock()
 	old := a.authPending
 	a.authPending = p
+	a.authLastError = "" // 新一轮登录开始，清掉上次失败提示
 	a.authMu.Unlock()
 	if old != nil && old.server != nil {
 		_ = old.server.Close()
@@ -159,16 +195,22 @@ func (a *App) beginAuthLogin() (string, error) {
 	return url, nil
 }
 
+// takePendingOAuth 取出并清掉进行中的登录。过期时也把 p 返回，
+// 由调用方决定何时关回跳服务器：Windows handler 必须先把响应
+// 页面写完再关，否则 Close 会掐掉活跃连接，浏览器只剩错误页，
+// 真实失败原因被掩盖（刷新后就是“拒绝连接”）。
+// state 不匹配时 pending 仍有效（等真正的回跳），返回 nil。
 func (a *App) takePendingOAuth(state string) (*pendingOAuth, error) {
 	a.authMu.Lock()
 	p := a.authPending
-	if p == nil || time.Now().After(p.expiresAt) {
+	if p == nil {
+		a.authMu.Unlock()
+		return nil, errors.New("登录已过期，请重新点谷歌登录")
+	}
+	if time.Now().After(p.expiresAt) {
 		a.authPending = nil
 		a.authMu.Unlock()
-		if p != nil && p.server != nil {
-			_ = p.server.Close()
-		}
-		return nil, errors.New("登录已过期，请重新点谷歌登录")
+		return p, errors.New("登录已过期，请重新点谷歌登录")
 	}
 	if state == "" || state != p.state {
 		a.authMu.Unlock()
@@ -180,31 +222,57 @@ func (a *App) takePendingOAuth(state string) (*pendingOAuth, error) {
 }
 
 // completeAuthLogin 用授权码换 token 并交后台判定。code 不进日志。
+// 本入口在返回前关掉回跳服务器，适合安卓 callback 路由这类
+// 不在回跳服务器上写响应的调用方；Windows handler 用
+// completeAuthLoginDeferred，自己在写完页面后再关。
 func (a *App) completeAuthLogin(ctx context.Context, code, state, oauthErr string) (auth.State, error) {
-	p, err := a.takePendingOAuth(state)
-	if err != nil {
-		return a.authState(), err
+	st, server, err := a.completeAuthLoginDeferred(ctx, code, state, oauthErr)
+	if server != nil {
+		_ = server.Close()
 	}
-	if p.server != nil {
-		defer func() { _ = p.server.Close() }()
+	return st, err
+}
+
+// completeAuthLoginDeferred 同 completeAuthLogin，但不关回跳
+// 服务器，而是把它返回给调用方在响应写完后关闭（安卓为 nil）。
+func (a *App) completeAuthLoginDeferred(ctx context.Context, code, state, oauthErr string) (auth.State, *http.Server, error) {
+	p, err := a.takePendingOAuth(state)
+	var server *http.Server
+	if p != nil {
+		server = p.server
+	}
+	if err != nil {
+		a.recordAuthLoginError(err)
+		return a.authState(), server, err
 	}
 	if oauthErr != "" || code == "" {
-		return a.authState(), errors.New("谷歌登录没有完成，请重新点谷歌登录")
+		err := errors.New("谷歌登录没有完成，请重新点谷歌登录")
+		a.recordAuthLoginError(err)
+		return a.authState(), server, err
 	}
 	st, err := a.authMgr.LoginWithCode(ctx, code, p.redirectURI, p.verifier, p.nonce)
 	if err != nil {
-		return st, err
+		a.recordAuthLoginError(err)
+		// LoginWithCode 失败时返回的 st 可能不含失败原因，
+		// 用 authState() 叠加最近失败原因后给面板/页面显示。
+		if !st.LoggedIn {
+			st = a.authState()
+		}
+		return st, server, err
 	}
-	a.log.Logf("谷歌登录完成：%s（状态 %s）", st.Email, st.Status)
+	a.clearAuthLoginError()
+	if a.log != nil {
+		a.log.Logf("谷歌登录完成：%s（状态 %s）", st.Email, st.Status)
+	}
 	a.enforceAuth()
-	return st, nil
+	return st, server, nil
 }
 
 func (a *App) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	st, err := a.completeAuthLogin(ctx, q.Get("code"), q.Get("state"), q.Get("error"))
+	st, server, err := a.completeAuthLoginDeferred(ctx, q.Get("code"), q.Get("state"), q.Get("error"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	title, body := "登录完成", "可以关掉这个页面，回到家链了。"
@@ -219,7 +287,20 @@ func (a *App) oauthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"+
 		"<title>%s</title></head><body style=\"font-family:sans-serif;background:#fff;color:#111;"+
 		"max-width:420px;margin:12vh auto;padding:24px\"><h1>%s</h1><p>%s</p></body></html>",
-		title, title, body)
+		html.EscapeString(title), html.EscapeString(title), html.EscapeString(body))
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	// 响应已写完，再异步优雅关闭回跳服务器；不能在写响应前 Close，
+	// 那会掐掉当前连接，浏览器只会显示无法访问此页面。
+	if server != nil {
+		go func() {
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer shutdownCancel()
+			_ = server.Shutdown(shutdownCtx)
+			_ = server.Close()
+		}()
+	}
 }
 
 // checkAuthNow 立即向后台复查一次；被停用/到期则断开。
@@ -289,6 +370,7 @@ func (a *App) logoutAuth() error {
 	a.authMu.Lock()
 	p := a.authPending
 	a.authPending = nil
+	a.authLastError = ""
 	a.authMu.Unlock()
 	if p != nil && p.server != nil {
 		_ = p.server.Close()
@@ -304,6 +386,7 @@ func (a *App) clearAuthState() {
 	a.authMu.Lock()
 	p := a.authPending
 	a.authPending = nil
+	a.authLastError = ""
 	a.authMu.Unlock()
 	if p != nil && p.server != nil {
 		_ = p.server.Close()

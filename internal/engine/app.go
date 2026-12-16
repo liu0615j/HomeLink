@@ -38,9 +38,10 @@ type App struct {
 	opMu sync.Mutex
 
 	// 谷歌登录（auth.Manager 内部自带锁）
-	authMgr     *auth.Manager
-	authPending *pendingOAuth // 进行中的 OAuth 登录（authMu 保护）
-	authMu      sync.Mutex
+	authMgr       *auth.Manager
+	authPending   *pendingOAuth // 进行中的 OAuth 登录（authMu 保护）
+	authLastError string        // 最近一次谷歌登录失败原因（已脱敏，authMu 保护）
+	authMu        sync.Mutex
 
 	// 局域网代理共享
 	lanShare  bool
