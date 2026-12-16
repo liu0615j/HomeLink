@@ -32,6 +32,10 @@ func countryLabel(cc string) string {
 
 // homePreloadData 组装各国节点数与推荐（固定顺序在前，其余按节点数降序）。
 func (a *App) homePreloadData() map[string]any {
+	if a.activationError() != nil {
+		// 未激活不下发家宽节点列表（与 hunter 下载门禁一致）
+		return map[string]any{"loading": false, "updatedAt": "", "countries": []map[string]any{}}
+	}
 	countries := a.nodes.HomeCountries()
 	byCC := map[string]int{}
 	for i, hc := range countries {
@@ -210,7 +214,7 @@ func (a *App) statusData() map[string]any {
 	s["routeMode"] = a.routeMode
 	s["selfCheck"] = a.selfCheck
 	s["zeroLog"] = a.log.ZeroLog()
-	s["privacyNote"] = "零日志开启时日志只留内存、不写文件；软件不收集不上传数据、没有自有服务器，密钥只存本机。但流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。"
+	s["privacyNote"] = "零日志开启时日志只留内存、不写文件；激活码只在本机验证、不上传，软件只会向 GitHub 拉取公开的停用名单（不发送激活码和个人信息），账户密钥只存本机。但流量经过的 WARP 与家宽运营方能看到连接记录，这不是绝对匿名。"
 	// 刷新
 	s["epRefreshing"] = a.epRefreshing
 	s["epRefreshPhase"] = a.epRefreshPhase
@@ -234,6 +238,12 @@ func (a *App) statusData() map[string]any {
 	s["dnsPort"] = a.dnsPort
 	warpOn, homeOn := a.warpOn, a.homeOn
 	a.mu.Unlock()
+
+	// 注册激活状态（面板据此先弹激活界面）
+	activated, actName, actReason := a.activationStatus()
+	s["activation"] = map[string]any{
+		"activated": activated, "name": actName, "reason": actReason,
+	}
 
 	// 账户列表（只露密钥尾号）
 	accounts := a.accts.List()

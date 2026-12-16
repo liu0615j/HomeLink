@@ -283,6 +283,9 @@ func (a *App) flushDeferredAfterHome() {
 
 // startWarp 连接①入口（桌面内核 / 安卓引擎分叉）。
 func (a *App) startWarp(ctx context.Context, gen uint64) error {
+	if err := a.activationError(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	if a.warpOn {
 		a.mu.Unlock()
@@ -754,6 +757,11 @@ func (a *App) publishRank(results []delayResult, timeout time.Duration) {
 
 // finalizeWarp 连接①连通收尾。
 func (a *App) finalizeWarp(gen uint64, name string, delay int) {
+	// 连接途中被停用：不许收尾成已连接，断开恢复原网络。
+	if a.activationError() != nil {
+		a.enforceActivation()
+		return
+	}
 	a.mu.Lock()
 	a.warpOn = true
 	a.warpEndpoint = name
@@ -790,6 +798,9 @@ func (a *App) finalizeWarp(gen uint64, name string, delay int) {
 
 // startHome 连接②入口。
 func (a *App) startHome(ctx context.Context, gen uint64, op connectOp) error {
+	if err := a.activationError(); err != nil {
+		return err
+	}
 	cc := strings.ToUpper(op.cc)
 	if cc == "" {
 		cc = "JP"
@@ -1022,6 +1033,10 @@ func (a *App) homeFail(cc string) error {
 }
 
 func (a *App) finalizeHome(gen uint64, cc, name, ip string, backups []string) {
+	if a.activationError() != nil {
+		a.enforceActivation()
+		return
+	}
 	a.mu.Lock()
 	a.homeOn = true
 	a.homeCC = cc
@@ -1097,6 +1112,10 @@ func (a *App) startWarpAndroid(ctx context.Context, gen uint64) error {
 	if err != nil {
 		return err
 	}
+	if aerr := a.activationError(); aerr != nil {
+		a.enforceActivation() // 连接途中被停用：拆 VPN
+		return aerr
+	}
 	a.mu.Lock()
 	a.warpOn = true
 	a.warpEndpoint = name
@@ -1131,6 +1150,10 @@ func (a *App) startHomeAndroid(ctx context.Context, gen uint64, op connectOp, cc
 			func(pct int, phase string) { a.setHomeProgress(gen, pct, phase) })
 		if err != nil {
 			return err
+		}
+		if aerr := a.activationError(); aerr != nil {
+			a.enforceActivation()
+			return aerr
 		}
 		a.mu.Lock()
 		a.homeOn = true

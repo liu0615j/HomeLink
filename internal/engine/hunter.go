@@ -86,6 +86,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 		})
 	})
 	mux.HandleFunc("/api/nodes", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireActivation(w) {
+			return
+		}
 		q := r.URL.Query()
 		cc := strings.ToUpper(q.Get("cc"))
 		proto := strings.ToLower(q.Get("proto"))
@@ -120,6 +123,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 		})
 	})
 	mux.HandleFunc("/api/freesub", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireActivation(w) {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		free, err := nodes.FreeSub(ctx)
@@ -130,6 +136,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"nodes": free, "total": len(free)})
 	})
 	mux.HandleFunc("/api/solproxy", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireActivation(w) {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		proxies, err := nodes.SolProxy(ctx)
@@ -141,6 +150,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("/api/refresh", func(w http.ResponseWriter, r *http.Request) {
 		if !postOnly(w, r) {
+			return
+		}
+		if !a.requireActivation(w) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
@@ -157,6 +169,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"ok": true, "total": total})
 	})
 	mux.HandleFunc("/api/ovpn", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireActivation(w) {
+			return
+		}
 		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
 		node := a.nodes.Find(id)
 		if node == nil || !node.HasConfig || node.Config == "" {
@@ -174,6 +189,9 @@ func (a *App) hunterRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte(cfg))
 	})
 	mux.HandleFunc("/api/zip", func(w http.ResponseWriter, r *http.Request) {
+		if !a.requireActivation(w) {
+			return
+		}
 		q := r.URL.Query()
 		var picked []model.Node
 		if ids := q.Get("ids"); ids != "" {

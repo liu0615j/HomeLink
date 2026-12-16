@@ -12,6 +12,9 @@ import (
 // runSelfCheck 连接后自检（后台，不阻塞连接）：国内站 + 国外真探活。
 // 失败且本轮未自动修复过则跑修复序列（manual=true 时强制）。
 func (a *App) runSelfCheck(manual bool) {
+	if a.activationError() != nil {
+		return // 未激活/已停用不自检修复（修复会重新接管/换端点）
+	}
 	a.mu.Lock()
 	if a.selfCheck.Running {
 		a.mu.Unlock()
@@ -126,6 +129,9 @@ func (a *App) finishSelfCheck(cnOK, foreignOK bool, note string) {
 
 // repairSequence 自动修复三步，每步复测、通了就停。
 func (a *App) repairSequence() {
+	if a.activationError() != nil {
+		return
+	}
 	step := func(note string) {
 		a.mu.Lock()
 		a.selfCheck.Note = note

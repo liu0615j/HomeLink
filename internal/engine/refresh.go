@@ -92,6 +92,9 @@ func anyRecommended(rows []model.EndpointResult) bool {
 
 // refreshEndpoints 刷新端点（单飞）：未连重拉列表，已连全量测速+真下载选优。
 func (a *App) refreshEndpoints() (string, error) {
+	if err := a.activationError(); err != nil {
+		return "", err
+	}
 	a.mu.Lock()
 	if a.epRefreshing {
 		a.mu.Unlock()
@@ -318,6 +321,9 @@ func (a *App) refreshEndpointsAndroid(ctx context.Context, eps []model.Endpoint,
 
 // refreshHome 刷新家宽节点池（单飞），连接②不中断。
 func (a *App) refreshHome() (string, error) {
+	if err := a.activationError(); err != nil {
+		return "", err
+	}
 	a.mu.Lock()
 	if a.homeRefreshing {
 		a.mu.Unlock()
@@ -353,6 +359,9 @@ func (a *App) refreshHome() (string, error) {
 
 // selectEndpoint 手动点选端点。
 func (a *App) selectEndpoint(name string) (string, error) {
+	if err := a.activationError(); err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("端点名为空")
 	}
@@ -430,6 +439,9 @@ func (a *App) setIPPref(pref string) (string, error) {
 
 // preloadHome 家宽预加载：池为空时后台拉取（状态轮询也会触发，60 秒节流）。
 func (a *App) preloadHome() {
+	if a.activationError() != nil {
+		return // 未激活不预拉家宽节点
+	}
 	a.mu.Lock()
 	if time.Since(a.preloadTryAt) < 60*time.Second {
 		a.mu.Unlock()

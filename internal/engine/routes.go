@@ -58,8 +58,27 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc(g+"/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, a.statusData())
 	})
+	mux.HandleFunc(g+"/activation", func(w http.ResponseWriter, r *http.Request) {
+		if !postOnly(w, r) {
+			return
+		}
+		var body struct {
+			Code string `json:"code"`
+		}
+		if err := readJSONBody(r, 16<<10, &body); err != nil {
+			errJSON(w, errors.New("请求体不是有效 JSON"))
+			return
+		}
+		payload, err := a.saveActivation(body.Code)
+		if err != nil {
+			errJSON(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "name": payload.Name,
+			"note": "注册激活成功：" + payload.Name})
+	})
 	mux.HandleFunc(g+"/warp/start", func(w http.ResponseWriter, r *http.Request) {
-		if postOnly(w, r) {
+		if postOnly(w, r) && a.requireActivation(w) {
 			a.submitConnectOp(connectOp{kind: "warp"})
 			writeJSON(w, map[string]any{"ok": true})
 		}
@@ -71,7 +90,7 @@ func (a *App) routes(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc(g+"/home/start", func(w http.ResponseWriter, r *http.Request) {
-		if !postOnly(w, r) {
+		if !postOnly(w, r) || !a.requireActivation(w) {
 			return
 		}
 		cc := strings.ToUpper(r.URL.Query().Get("cc"))
@@ -93,7 +112,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	// 旧接口兼容
 	mux.HandleFunc(g+"/start", func(w http.ResponseWriter, r *http.Request) {
-		if !postOnly(w, r) {
+		if !postOnly(w, r) || !a.requireActivation(w) {
 			return
 		}
 		cc := strings.ToUpper(r.URL.Query().Get("cc"))
@@ -308,11 +327,14 @@ func (a *App) accountRoutes(mux *http.ServeMux, g string) {
 		idle := !a.connectedLocked()
 		a.mu.Unlock()
 		verifying := false
-		if idle {
+		note := "注册成功"
+		if idle && a.activationError() == nil {
 			a.submitConnectOp(connectOp{kind: "warp"})
 			verifying = true
+		} else if idle {
+			note = "注册成功；尚未注册激活，输入激活码后才能连接"
 		}
-		writeJSON(w, map[string]any{"ok": true, "name": name, "note": "注册成功", "verifying": verifying})
+		writeJSON(w, map[string]any{"ok": true, "name": name, "note": note, "verifying": verifying})
 	})
 	mux.HandleFunc(g+"/accounts/switch", func(w http.ResponseWriter, r *http.Request) {
 		if !postOnly(w, r) {
@@ -504,7 +526,7 @@ func (a *App) diagRoutes(mux *http.ServeMux, g string) {
 		_ = readJSONBody(r, 16<<10, &body)
 		if !body.Confirm {
 			writeJSON(w, map[string]any{"ok": false, "error": "需要确认",
-				"consequence": "重置将删除全部账户密钥与设置（保留内核与端点缓存），无备份不可恢复"})
+				"consequence": "重置将删除全部账户密钥、设置与本机激活状态（保留内核与端点缓存），重置后需重新输入激活码；无备份不可恢复"})
 			return
 		}
 		a.forceStopAll()
@@ -525,7 +547,7 @@ func (a *App) diagRoutes(mux *http.ServeMux, g string) {
 		_ = readJSONBody(r, 16<<10, &body)
 		if !body.Confirm {
 			writeJSON(w, map[string]any{"ok": false, "error": "需要确认",
-				"consequence": "卸载将删除全部数据（含内核与缓存）并退出程序，程序文件本身需手动删除"})
+				"consequence": "卸载将删除全部数据（含内核、缓存与本机激活状态）并退出程序，程序文件本身需手动删除"})
 			return
 		}
 		a.forceStopAll()
@@ -567,6 +589,7 @@ func (a *App) resetMemoryState() {
 	a.cfgAcct, a.cfgEps, a.cfgAlt, a.cfgHome, a.cfgHomeCC = nil, nil, nil, nil, ""
 	a.masqueNames, a.altNames, a.homeNames, a.homeIPBy = nil, nil, nil, nil
 	a.mu.Unlock()
+	a.clearActivationState()
 	a.accts, _ = warp.OpenAccountStore(a.dir)
 }
 
@@ -605,6 +628,14 @@ func (a *App) knownSecrets() []string {
 	a.mu.Lock()
 	secrets = append(secrets, a.subscription)
 	a.mu.Unlock()
+	if data, err := os.ReadFile(filepath.Join(a.dir, activationFile)); err == nil {
+		var saved struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(data, &saved) == nil && saved.Code != "" {
+			secrets = append(secrets, saved.Code)
+		}
+	}
 	if s := a.kernel.Secret(); s != "" {
 		secrets = append(secrets, s)
 	}

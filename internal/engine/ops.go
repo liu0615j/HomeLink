@@ -61,6 +61,22 @@ func enqueuePending(pending []connectOp, op connectOp) []connectOp {
 // submitConnectOp 异步受理连接请求：立即标记 starting，接口立刻返回。
 // 已有流程在跑时排队；旧流程退出前不更换全局 context，防旧竞速复活。
 func (a *App) submitConnectOp(op connectOp) {
+	// 注册激活门禁（引擎层）：未激活/已停用不受理任何连接请求，
+	// 覆盖面板开关、注册 WARP 账户后的自动连接、点选端点重连等入口。
+	if err := a.activationError(); err != nil {
+		a.mu.Lock()
+		if op.kind == "warp" {
+			a.warpStarting = false
+			a.warpError = err.Error()
+			a.warpPhase = "未注册激活"
+		} else {
+			a.homeStarting = false
+			a.lastError = err.Error()
+			a.homePhase = "未注册激活"
+		}
+		a.mu.Unlock()
+		return
+	}
 	a.mu.Lock()
 	if a.exiting {
 		a.mu.Unlock()
@@ -266,6 +282,16 @@ func (a *App) forceStopAll() {
 // 先尝试以纯 WARP 配置把内核拉回来；拉不回来则拆接管恢复直连并如实报错，
 // 不能让系统代理指着死端口。返回 WARP 出口是否已恢复。
 func (a *App) restoreWarpExit() bool {
+	// 已停用/未激活时不许恢复出口接管，改为全断并恢复原网络。
+	if err := a.activationError(); err != nil {
+		a.forceStopAll()
+		a.mu.Lock()
+		a.warpError = err.Error()
+		a.warpPhase = "已断开"
+		a.lastError = err.Error()
+		a.mu.Unlock()
+		return false
+	}
 	if a.warpRestoreFn != nil {
 		return a.warpRestoreFn()
 	}

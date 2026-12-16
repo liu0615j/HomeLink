@@ -25,6 +25,14 @@ func (a *App) applyTakeover(ctx context.Context) {
 }
 
 func (a *App) applyTakeoverMode(ctx context.Context, mode string) {
+	// 注册激活门禁兜底：未激活/已停用不许接管流量，拆接管恢复直连。
+	if err := a.activationError(); err != nil {
+		a.teardownTakeover()
+		a.mu.Lock()
+		a.modeNote = err.Error()
+		a.mu.Unlock()
+		return
+	}
 	switch mode {
 	case "port":
 		a.teardownTakeover()
@@ -211,6 +219,10 @@ func (a *App) switchTakeoverMode(mode string) string {
 	a.mu.Unlock()
 	a.writeTextFile("takeover.txt", mode)
 	a.writeTextFile("takeover-explicit.txt", "1")
+	if connected && a.activationError() != nil {
+		a.enforceActivation()
+		return a.activationError().Error()
+	}
 	if !connected {
 		return "已保存，连接后生效"
 	}
@@ -233,6 +245,9 @@ func (a *App) switchRouteMode(mode string) string {
 	a.routeMode = mode
 	a.mu.Unlock()
 	a.writeTextFile("route.txt", mode)
+	if a.kernel.Running() && a.activationError() != nil {
+		return "分流已保存，注册激活后开启连接时生效"
+	}
 	if !a.kernel.Running() {
 		return "已保存，开启连接后生效"
 	}
