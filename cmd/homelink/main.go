@@ -47,6 +47,8 @@ func alive(addr string) bool {
 }
 
 func runServe(addr string, app *engine.App) error {
+	// 后台模式也持有单实例互斥量，安装程序据此判断家链是否在运行。
+	platform.AcquireInstanceMutex()
 	// 走到这里说明已确认单实例（窗口模式已过互斥量/接管旧后台，
 	// 或 --serve 后台模式），这时才清系统代理残留，不误伤活实例。
 	// 面板地址已有活实例在应答时（重复 --serve）跳过，免得误清它的接管。

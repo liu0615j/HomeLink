@@ -1,0 +1,40 @@
+{
+    "FixedFileInfo": {
+        "FileFlags": "00",
+        "FileFlagsMask": "3f",
+        "FileOS": "040004",
+        "FileSubType": "00",
+        "FileType": "01",
+        "FileVersion": {
+            "Build": 0,
+            "Major": 8,
+            "Minor": 0,
+            "Patch": 0
+        },
+        "ProductVersion": {
+            "Build": 0,
+            "Major": 8,
+            "Minor": 0,
+            "Patch": 0
+        }
+    },
+    "IconPath": "cmd/homelink/HomeLink.ico",
+    "ManifestPath": "",
+    "StringFileInfo": {
+        "Comments": "家链 HomeLink：WARP 前置 + 家宽出口链式连接",
+        "CompanyName": "HomeLink",
+        "FileDescription": "家链 HomeLink",
+        "FileVersion": "v8",
+        "InternalName": "HomeLink",
+        "LegalCopyright": "HomeLink contributors",
+        "OriginalFilename": "家链.exe",
+        "ProductName": "家链 HomeLink",
+        "ProductVersion": "v8"
+    },
+    "VarFileInfo": {
+        "Translation": {
+            "CharsetID": 1200,
+            "LangID": 2052
+        }
+    }
+}
