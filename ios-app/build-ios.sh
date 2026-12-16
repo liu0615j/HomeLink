@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# 家链 HomeLink iOS 构建：gomobile 打 Go 核心 XCFramework +
+# XcodeGen 生成工程 + xcodebuild 未签名编译（只验编译，不产出可装包）。
+# 必须在 macOS + Xcode 上跑。签名装真机/TestFlight 见 README 清单。
+set -euo pipefail
+
+cd "$(dirname "$0")/.."   # 仓库根
+ROOT="$(pwd)"
+
+if [ "$(uname)" != "Darwin" ]; then
+  echo "错误：iOS 构建需要 macOS + Xcode（本机是 $(uname)）。" >&2
+  echo "Linux 上只能交叉编译 Go 核心验证：GOOS=ios GOARCH=arm64 go build -modfile=android.mod ./internal/iosbridge/" >&2
+  exit 1
+fi
+command -v go >/dev/null || { echo "缺 Go：brew install go" >&2; exit 1; }
+command -v xcodebuild >/dev/null || { echo "缺 Xcode：从 App Store 安装后打开一次" >&2; exit 1; }
+if ! command -v gomobile >/dev/null; then
+  echo "安装 gomobile…"
+  go install golang.org/x/mobile/cmd/gomobile@latest
+  export PATH="$PATH:$(go env GOPATH)/bin"
+fi
+if ! command -v xcodegen >/dev/null; then
+  echo "缺 XcodeGen：brew install xcodegen" >&2
+  exit 1
+fi
+
+# gomobile 生成代码依赖 golang.org/x/mobile/bind。用一份 ios.mod 副本
+# 承接这个依赖，不污染仓库的 android.mod/go.mod（ios.mod 已 gitignore）。
+cp android.mod ios.mod
+cp android.sum ios.sum
+export GOFLAGS="-modfile=ios.mod"
+go get golang.org/x/mobile/bind@latest
+
+echo "gomobile bind（ios/arm64）…"
+mkdir -p ios-app/Frameworks
+gomobile bind -target=ios -iosversion=15.0 \
+  -o ios-app/Frameworks/Iosbridge.xcframework \
+  ./internal/iosbridge
+
+echo "xcodegen generate…"
+(cd ios-app && xcodegen generate)
+
+echo "xcodebuild 未签名编译…"
+xcodebuild \
+  -project ios-app/HomeLink.xcodeproj \
+  -scheme HomeLink \
+  -configuration Release \
+  -destination 'generic/platform=iOS' \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+
+echo "完成：未签名编译通过。装真机需要付费开发者账号签名，见 ios-app/README.md。"

@@ -1,0 +1,124 @@
+# 家链 HomeLink iOS 版（代码已写完，待签名+真机验证）
+
+2026-12-16 tai 决定开始做苹果手机版，并决定先不花钱开通 Apple Developer
+账号（有赞助再开通），先把不用签名的代码全部做完。本文记录已完成项、
+验证结果与剩余清单。**未签名、未装真机前不要当作成品。**
+
+## 已完成（2026-12-16，代码已上传 GitHub）
+
+### 1. 包设备抽象（安卓/iOS 共用移动引擎）
+- `internal/androidengine` 的真实引擎文件由 `*_android.go` 改名为
+  `*_mobile.go`，build tag 改为 `android || ios`；桌面桩 tag 改为
+  `!(android || ios)`。包名保留 androidengine 是历史原因。
+- 新增 `PacketDevice` 接口（`packetdev.go`）：安卓是 VpnService 的
+  TUN fd（`fdPacketDevice`，行为与旧代码一致，fd 通道拆到
+  `tunfd_android.go`）；iOS 是内存 channel（`MemoryPacketDevice`，
+  有界队列 256 包、满丢包、Close 唤醒读泵），Swift 经
+  `NEPacketTunnelFlow` 喂包/取包，不用私有 API 取 utun fd。
+- `Backend.NewWithPacketDevice` 供 iOS 注入包设备；安卓 `New` 不变。
+- `internal/nodes` 新增 `MobileMode()`（安卓或 iOS），移动 DNS
+  解析器 iOS 同样注入且只装一次。
+
+### 2. Go 桥接层 `internal/iosbridge`
+- gomobile 友好 API（只用 string/bool/[]byte/接口回调，失败返回
+  中文原因字符串）：`Configure`（App Group 数据目录）、`Activate`、
+  `IsActivated`、`ActivationStatusJSON`、`RegisterAccount`、
+  `HasAccount`、`AccountV4`、`StartConnection(homeCC)`、
+  `StopConnection`、`StopHome`、`StatusJSON`、`InjectPacket`、
+  包/事件回调接口、`Version`。
+- 激活门禁与 Windows/安卓一致：同一数据目录与文件格式
+  （`activation.json` 0600、`revoked-cache.json`）、同一停用检查
+  （启动先拉一次、之后每 2 分钟、8 秒超时、验签不过忽略、拉不到
+  用缓存/放行）、未激活/停用/过期拒绝连接、运行中被停用立即断开。
+  实现与 `engine/activation.go` 镜像，改一边必须同步另一边。
+- 连接编排与安卓一致：先 WARP 后家宽、家宽失败只摘家宽保 WARP、
+  兜底换国家（JP/US/KR/GB/DE）、90 秒总预算。
+- Go 内存上限：`debug.SetMemoryLimit(40MB)` + `SetGCPercent(50)`，
+  适配 PacketTunnel 扩展约 50MB 上限。
+- 主 App 与扩展两个进程各一份状态，靠 App Group 共享容器互通；
+  连接只在扩展进程跑，主 App 只做激活/注册/状态。
+
+### 3. Swift 主 App（`HomeLink/` + `Shared/`）
+- 白底黑字列表式界面，四个栏目：首页（连接开关、状态/进度/前置/
+  家宽、连接方式、注册激活入口）、家宽（开关+国家）、账号
+  （注册激活、WARP 账户注册）、设置（版本/隐私说明）。
+- `TunnelManager`：`NETunnelProviderManager` 加载/保存/启停、
+  `NEVPNStatusDidChange` 状态观察、未激活点连接先弹激活、
+  无账户先引导注册；扩展进程状态经 App Group 共享 defaults
+  轮询显示（阶段/错误/前置/家宽）。
+- 激活码在主 App 输入，经 Go 桥接本机验签后存 App Group 容器，
+  扩展进程独立复核（界面状态不作数）。
+- 所有 gomobile 调用集中在 `Shared/GoBridge.swift`：首次 macOS
+  编译若生成命名不一致，只改这一个文件。
+
+### 4. PacketTunnel 扩展（`PacketTunnel/`）
+- `startTunnel`：读 App Group 数据目录 → 激活门禁（未激活直接
+  报错拒绝）→ 无账户报错 → 后台启动 Go 核心（先连通隧道）→
+  `setTunnelNetworkSettings` 接管 → 开始泵包 → 回调系统。
+- 隧道参数与安卓版一致：WARP 账户分配 IPv4/32、IPv4 默认路由、
+  DNS 1.1.1.1 + 1.0.0.1、MTU 1280、不设 IPv6。
+- 包泵：`packetFlow.readPackets` 循环逐包 `InjectPacket` 给 Go；
+  Go 回调包 `writePackets` 写回（隧道参数生效前丢弃，TCP 重传）。
+- `stopTunnel` 停 Go 核心后回调；`handleAppMessage` 返回状态
+  JSON；sleep/wake 已处理。错误经共享 defaults 写给主 App 显示。
+
+### 5. 工程与构建
+- `project.yml`（XcodeGen）：主 App + PacketTunnel 扩展两个
+  target、entitlements（packet-tunnel-provider + App Group
+  `group.com.liu0615j.homelink`）、Info.plist、链接
+  `Frameworks/Iosbridge.xcframework`（静态，不嵌入）。
+  部署目标 iOS 16.0（用了 NavigationStack）。
+- `build-ios.sh`：macOS 上 gomobile bind + xcodegen +
+  xcodebuild 未签名编译。gomobile 的 x/mobile/bind 依赖用
+  `ios.mod` 副本承接，不污染仓库的 android.mod（已 gitignore）。
+- `.github/workflows/ios.yml`：手动触发、macOS runner、未签名
+  编译检查；签名/TestFlight 步骤与所需 Secrets 名单以注释写明，
+  无任何证书/密钥。**已随代码上传，未触发。**
+
+## 验证结果（2026-12-16 本机 Linux 实际运行）
+- `gofmt -l .` 干净。
+- `go test ./...` 全过（含新增 iosbridge 激活门禁 4 个测试：
+  未激活拒绝连接、有效码激活+落盘 0600+重读、过期/篡改拒绝、
+  停用名单拉到后拒绝连接；androidengine 内存包设备 3 个测试：
+  读写、队列满丢包、Close 唤醒）。
+- `go test -race` iosbridge/androidengine/nodes 全过。
+- `GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build -modfile=android.mod`
+  核心包（activation/model/ovpnclient/warp/nodes/androidengine）
+  + `internal/iosbridge` 通过。
+- 回归：`GOOS=android GOARCH=arm64` 构建 `cmd/homelink` 通过；
+  `GOOS=windows GOARCH=amd64` 构建 `cmd/homelink` 通过；
+  桌面/Android/Windows `go vet` 通过（iOS vet 因 Linux 上
+  cgo 外部链接限制跑不了，以 ios 交叉编译通过为准）。
+- `project.yml`/`ios.yml` YAML 解析通过；Info.plist/entitlements
+  plist 解析通过；`build-ios.sh` 语法检查通过。
+- grep 确认新代码无原作者名字/原项目名/私钥/激活码全文。
+
+## 没验证的（不要当成已验证）
+- **Swift 未编译**：本机无 Xcode。已逐文件自查语法与 iOS 16 API
+  用法，但 gomobile 生成的 Swift 命名（`Iosbridge*` 函数/协议）
+  是按 gomobile 惯例写的，首次 macOS CI 编译可能要改
+  `Shared/GoBridge.swift` 一处。
+- gomobile bind 本身未跑过（需 macOS）；`GOFLAGS=-modfile=ios.mod`
+  传给 gomobile 的做法未实测。
+- 真机一切未测：隧道建立、变绿上网、关开关本地有网、家宽出口、
+  被停用断开、扩展内存是否超 50MB、包泵吞吐（当前逐包
+  writePackets，未做批量合并）、`startTunnel` 最长约 90 秒才
+  回调系统是否被系统看门狗杀掉。
+- App 图标未做（TestFlight/App Store 需要 1024 图标资产）。
+
+## 开通付费账号后还差哪几步
+1. tai 在苹果官方开通 Apple Developer Program（99 美元/年，
+   中国大陆 ¥688/年），不要买第三方账号/证书。
+2. 开发者后台建两个 App ID（主 App + 扩展），各开 Network
+   Extensions（packet-tunnel-provider）与 App Groups 两个
+   capability，生成描述文件；证书/描述文件走 GitHub Secrets
+   或本机钥匙串，绝不进仓库。
+3. 手动触发 `.github/workflows/ios.yml` 跑通未签名编译；
+   修掉 Swift/gomobile 命名等编译问题。
+4. 接签名步骤（workflow 注释已列 Secrets 名单），archive 出包，
+   先装 tai 自己 iPhone 真机验证：激活 → 注册账户 → 变绿上网 →
+   家宽出口 → 关开关本地有网 → 停用断开。
+5. 真机通过后补 App 图标，走 TestFlight 给别人装（激活码仍由
+   tai 发放，一人一码）。注意 App Store 上架 VPN 类 App 另有
+   审核要求（如公司账号、隐私政策），TestFlight 分发不受此限
+   的部分需届时再核对。
