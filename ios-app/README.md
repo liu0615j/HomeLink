@@ -19,7 +19,7 @@
 - `internal/nodes` 新增 `MobileMode()`（安卓或 iOS），移动 DNS
   解析器 iOS 同样注入且只装一次。
 
-### 2. Go 桥接层 `internal/iosbridge`
+### 2. Go 桥接层 `iosbridge`
 - gomobile 友好 API（只用 string/bool/[]byte/接口回调，失败返回
   中文原因字符串）：`Configure`（App Group 数据目录）、`Activate`、
   `IsActivated`、`ActivationStatusJSON`、`RegisterAccount`、
@@ -84,7 +84,7 @@
 - `go test -race` iosbridge/androidengine/nodes 全过。
 - `GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build -modfile=android.mod`
   核心包（activation/model/ovpnclient/warp/nodes/androidengine）
-  + `internal/iosbridge` 通过。
+  + `iosbridge` 通过。
 - 回归：`GOOS=android GOARCH=arm64` 构建 `cmd/homelink` 通过；
   `GOOS=windows GOARCH=amd64` 构建 `cmd/homelink` 通过；
   桌面/Android/Windows `go vet` 通过（iOS vet 因 Linux 上
