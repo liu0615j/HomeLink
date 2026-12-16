@@ -6,7 +6,7 @@ package platform
 func SetSystemProxy(addr string) error { return nil }
 
 // RestoreSystemProxy 在非 Windows 上为空操作。
-func RestoreSystemProxy() error { return nil }
+func RestoreSystemProxy(ownAddr string) error { return nil }
 
 // RecoverSystemProxy 在非 Windows 上为空操作。
 func RecoverSystemProxy(ownAddr string) (string, error) {

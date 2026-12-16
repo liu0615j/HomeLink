@@ -56,6 +56,20 @@ func webview2RuntimeInstalled() bool {
 	return false
 }
 
+// AcquireInstanceMutex 持有单实例互斥量到进程退出（幂等）。
+// 窗口模式由 RunNativeWindow 创建；--serve 后台模式（WebView2 缺失回退）
+// 也要持有，安装程序靠 AppMutex=Local\HomeLink-Panel 检测家链是否在运行，
+// 在运行就提示用户先正常退出，避免覆盖 exe 时强杀留下系统代理残留。
+func AcquireInstanceMutex() {
+	if instanceMutex != 0 {
+		return
+	}
+	namePtr, _ := windows.UTF16PtrFromString(model.MutexName)
+	if handle, err := windows.CreateMutex(nil, false, namePtr); err == nil || err == windows.ERROR_ALREADY_EXISTS {
+		instanceMutex = handle
+	}
+}
+
 // RunNativeWindow 打开 WebView2 原生窗口并阻塞到窗口退出，返回是否成功接管。
 // addr 是面板监听地址（如 127.0.0.1:8767）；serve 起本地 HTTP 服务；
 // alive 探活面板是否已在跑；shutdown 做干净退出（断连接、恢复代理等）。

@@ -27,7 +27,7 @@ func TestPlatformBasics(t *testing.T) {
 		if err := SetSystemProxy("127.0.0.1:17890"); err != nil {
 			t.Errorf("非 Windows SetSystemProxy 应为空操作: %v", err)
 		}
-		if err := RestoreSystemProxy(); err != nil {
+		if err := RestoreSystemProxy("127.0.0.1:17890"); err != nil {
 			t.Errorf("非 Windows RestoreSystemProxy 应为空操作: %v", err)
 		}
 	}

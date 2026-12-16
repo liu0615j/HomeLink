@@ -7,3 +7,6 @@ package platform
 func RunNativeWindow(addr string, serve func() error, alive func() bool, shutdown func()) bool {
 	return false
 }
+
+// AcquireInstanceMutex 在非 Windows 上为空操作。
+func AcquireInstanceMutex() {}

@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -43,6 +45,11 @@ func isLoopbackAddr(addr string) bool {
 // 这种代理只会让所有网站打不开（旧代理软件已退出/残留），恢复时应关掉而不是原样恢复。
 // 只要有一个条目不是本机地址、或有端口在监听，就返回 false，不去动它。
 func proxyAllLoopbackDead(server string) bool {
+	return proxyAllLoopbackDeadWith(server, addrListening)
+}
+
+// proxyAllLoopbackDeadWith 同上，监听探测可注入便于测试。
+func proxyAllLoopbackDeadWith(server string, listening func(addr string) bool) bool {
 	entries := proxyEntries(server)
 	if len(entries) == 0 {
 		return false
@@ -53,9 +60,7 @@ func proxyAllLoopbackDead(server string) bool {
 		}
 	}
 	for _, e := range entries {
-		conn, err := net.DialTimeout("tcp", e, 350*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
+		if listening(e) {
 			return false
 		}
 	}
@@ -100,7 +105,13 @@ func systemProxyEffective(enable bool, server, autoConfigURL, ownAddr string) bo
 }
 
 // pacLoopbackDead 判断 PAC 地址是否指向本机已失效端口（旧代理软件残留）。
+// 本机 http PAC 还要真发一次 GET 确认能取到：端口有人监听但返回 404/挂死，
+// 浏览器同样取不到 PAC，这种残留也要清。非本机 PAC 不探测、不动。
 func pacLoopbackDead(autoConfigURL string) bool {
+	return pacLoopbackDeadWith(autoConfigURL, addrListening, pacHTTPReachable)
+}
+
+func pacLoopbackDeadWith(autoConfigURL string, listening func(addr string) bool, reachable func(string) bool) bool {
 	u, err := url.Parse(strings.TrimSpace(autoConfigURL))
 	if err != nil || u.Host == "" {
 		return false
@@ -109,7 +120,32 @@ func pacLoopbackDead(autoConfigURL string) bool {
 	if u.Port() == "" {
 		host = net.JoinHostPort(u.Hostname(), "80")
 	}
-	return isLoopbackAddr(host) && !addrListening(host)
+	if !isLoopbackAddr(host) {
+		return false
+	}
+	if !listening(host) {
+		return true
+	}
+	// https PAC 本机自签证书常见，只以端口监听为准，不误杀。
+	if strings.EqualFold(u.Scheme, "http") && reachable != nil && !reachable(autoConfigURL) {
+		return true
+	}
+	return false
+}
+
+// pacHTTPReachable 真取一次本机 PAC（不走系统代理，短超时）。
+func pacHTTPReachable(autoConfigURL string) bool {
+	client := &http.Client{
+		Timeout:   1200 * time.Millisecond,
+		Transport: &http.Transport{Proxy: nil},
+	}
+	resp, err := client.Get(strings.TrimSpace(autoConfigURL))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode >= 200 && resp.StatusCode < 400
 }
 
 // addrListening 探测本机地址是否有 TCP 监听者在应答。
@@ -147,4 +183,89 @@ func loopbackProxyPorts(server, ownAddr string) []int {
 		out = append(out, port)
 	}
 	return out
+}
+
+// proxyRestorePlan 是断开时把系统代理还原成什么的纯决策结果。
+// pac/override 为空表示删除该注册表值。
+type proxyRestorePlan struct {
+	enable   bool
+	server   string
+	pac      string
+	override string
+	note     string
+}
+
+// planProxyRestore 决定断开后写回什么：
+//   - 原代理指向仍在监听的本机端口或非本机地址：原样恢复，不误伤用户正在用的代理；
+//   - 原代理全部指向已失效本机端口：关掉系统代理走直连，不把死代理写回去；
+//   - 原 PAC 指向已失效本机端口/取不到：不写回（v7 的 bug 正是无条件写回死 PAC，
+//     断开后浏览器被死 PAC 劫走、所有网站打不开）；有效 PAC 原样恢复。
+func planProxyRestore(origOn bool, origAddr, origPAC, origOverride string, listening func(string) bool, pacDead func(string) bool) proxyRestorePlan {
+	// server 保留原字符串（即使关着），与接管前状态一致；原地址为空
+	// （原来没代理或残留指向自己已被归一化）时删掉 ProxyServer 值，
+	// 不把指向自己端口的字符串留在注册表里。
+	plan := proxyRestorePlan{server: origAddr, override: origOverride, note: "已恢复接管前的系统代理"}
+	switch {
+	case origOn && origAddr != "" && proxyAllLoopbackDeadWith(origAddr, listening):
+		plan.note = "原来的本机代理（" + origAddr + "）没有在运行，已关掉系统代理恢复直连"
+	case origOn && origAddr != "":
+		plan.enable = true
+		plan.server = origAddr
+	default:
+		plan.note = "已关掉系统代理，恢复直连"
+	}
+	if pac := strings.TrimSpace(origPAC); pac != "" {
+		if pacDead != nil && pacDead(pac) {
+			plan.note += "；接管前的 PAC（" + pac + "）已失效，未写回"
+		} else {
+			plan.pac = origPAC
+		}
+	}
+	return plan
+}
+
+// proxySweepPlan 是对当前注册表状态的清扫决策（断开、一键恢复、
+// 连接失败收尾共用同一套，保证三条路径清理等效）。
+type proxySweepPlan struct {
+	disable     bool // 关 ProxyEnable
+	clearServer bool // 删 ProxyServer（指向自己端口的残留字符串）
+	deletePAC   bool // 删 AutoConfigURL
+	note        string
+}
+
+// planProxySweep 只清确定有害的残留：失效本机 PAC、指向 HomeLink 自己
+// 端口的系统代理、全部指向已失效本机端口的系统代理、开关开着却没地址。
+// 指向仍在监听的本机代理或非本机代理时一律不动。
+func planProxySweep(enable bool, server, pac, ownAddr string, listening func(string) bool, pacDead func(string) bool) proxySweepPlan {
+	var plan proxySweepPlan
+	if strings.TrimSpace(pac) != "" && pacDead != nil && pacDead(pac) {
+		plan.deletePAC = true
+	}
+	switch {
+	case !enable:
+		plan.note = "系统代理本来就是关的，网络是直连状态"
+	case strings.TrimSpace(server) == "":
+		plan.disable = true
+		plan.note = "已关掉系统代理，恢复直连"
+	case ownAddr != "" && proxyPointsAt(server, ownAddr):
+		plan.disable = true
+		plan.clearServer = true
+		plan.note = "已清掉残留的 HomeLink 系统代理（" + server + "），恢复直连"
+	case proxyAllLoopbackDeadWith(server, listening):
+		plan.disable = true
+		plan.note = "系统代理指向没有在运行的本机端口（" + server + "），已关掉恢复直连"
+	default:
+		plan.note = "系统代理指向 " + server + " 且端口有响应，未改动；若仍打不开网站，请确认那个代理软件在运行"
+	}
+	if plan.deletePAC {
+		plan.note = "已清掉残留的失效 PAC（" + strings.TrimSpace(pac) + "）；" + plan.note
+	}
+	return plan
+}
+
+// proxyStateClean 判断当前注册表状态断开后是否干净：没有失效 PAC，
+// 系统代理没开、或指向仍有效的代理（不是自己、不是死本机端口）。
+func proxyStateClean(enable bool, server, pac, ownAddr string, listening func(string) bool, pacDead func(string) bool) bool {
+	plan := planProxySweep(enable, server, pac, ownAddr, listening, pacDead)
+	return !plan.disable && !plan.clearServer && !plan.deletePAC
 }

@@ -126,3 +126,126 @@ func TestLoopbackProxyPorts(t *testing.T) {
 		t.Errorf("非本机代理不应纳入本地探测: %v", got)
 	}
 }
+
+// TestPlanProxyRestoreDeadPACNotWrittenBack 回归 v7 真机 bug：
+// 变绿后网站能开、关掉开关后打不开。接管前留有指向死本机端口的 PAC 时，
+// 断开还原不许把死 PAC 写回去；有效 PAC 与仍在监听的本机代理要正常恢复。
+func TestPlanProxyRestoreDeadPACNotWrittenBack(t *testing.T) {
+	alive := func(addr string) bool { return addr == "127.0.0.1:10808" }
+	pacDead := func(pac string) bool { return pac == "http://127.0.0.1:10809/proxy.pac" }
+
+	// 原代理已关、死 PAC 残留：断开后直连且不写回 PAC。
+	plan := planProxyRestore(false, "", "http://127.0.0.1:10809/proxy.pac", "", alive, pacDead)
+	if plan.enable || plan.pac != "" {
+		t.Errorf("死 PAC 不许写回，得到 %+v", plan)
+	}
+	// 原本机代理还在监听 + 死 PAC：恢复代理、丢弃死 PAC。
+	plan = planProxyRestore(true, "127.0.0.1:10808", "http://127.0.0.1:10809/proxy.pac", "<local>", alive, pacDead)
+	if !plan.enable || plan.server != "127.0.0.1:10808" || plan.pac != "" || plan.override != "<local>" {
+		t.Errorf("有效本机代理应恢复、死 PAC 应丢弃，得到 %+v", plan)
+	}
+	// 原本机代理已失效 + 有效 PAC：关代理、恢复 PAC。
+	plan = planProxyRestore(true, "127.0.0.1:10809", "http://127.0.0.1:10808/proxy.pac", "", alive, pacDead)
+	if plan.enable || plan.pac != "http://127.0.0.1:10808/proxy.pac" {
+		t.Errorf("死代理应关掉、有效 PAC 应恢复，得到 %+v", plan)
+	}
+	// 非本机代理与 PAC：原样恢复，不探测不动。
+	plan = planProxyRestore(true, "10.0.0.2:3128", "http://10.0.0.2/proxy.pac", "", alive, pacDead)
+	if !plan.enable || plan.server != "10.0.0.2:3128" || plan.pac != "http://10.0.0.2/proxy.pac" {
+		t.Errorf("非本机代理/PAC 应原样恢复，得到 %+v", plan)
+	}
+	// 原来什么都没有：直连，ProxyServer 字符串也清掉（server 为空表示删值）。
+	plan = planProxyRestore(false, "", "", "", alive, pacDead)
+	if plan.enable || plan.server != "" || plan.pac != "" {
+		t.Errorf("原来无代理应恢复直连且不留字符串，得到 %+v", plan)
+	}
+}
+
+// TestPlanProxySweepDisconnectEqualsRecover 断开清扫与一键恢复共用同一决策：
+// 指向自己/死本机端口/死 PAC 的残留清掉，有效用户代理不动。
+func TestPlanProxySweepDisconnectEqualsRecover(t *testing.T) {
+	own := "127.0.0.1:17890"
+	alive := func(addr string) bool { return addr == "127.0.0.1:10808" }
+	pacDead := func(pac string) bool { return pac == "http://127.0.0.1:10809/proxy.pac" }
+
+	plan := planProxySweep(true, own, "", own, alive, pacDead)
+	if !plan.disable || !plan.clearServer {
+		t.Errorf("指向自己的残留应关掉并清字符串，得到 %+v", plan)
+	}
+	plan = planProxySweep(true, "127.0.0.1:10809", "http://127.0.0.1:10809/proxy.pac", own, alive, pacDead)
+	if !plan.disable || !plan.deletePAC {
+		t.Errorf("死本机代理+死 PAC 应一并清，得到 %+v", plan)
+	}
+	plan = planProxySweep(false, "", "http://127.0.0.1:10809/proxy.pac", own, alive, pacDead)
+	if plan.disable || !plan.deletePAC {
+		t.Errorf("代理关着但死 PAC 残留也要删 PAC，得到 %+v", plan)
+	}
+	plan = planProxySweep(true, "127.0.0.1:10808", "http://127.0.0.1:10808/proxy.pac", own, alive, pacDead)
+	if plan.disable || plan.deletePAC || plan.clearServer {
+		t.Errorf("仍在监听的用户代理/PAC 不许动，得到 %+v", plan)
+	}
+	plan = planProxySweep(true, "10.0.0.2:3128", "", own, alive, pacDead)
+	if plan.disable {
+		t.Errorf("非本机代理不许动，得到 %+v", plan)
+	}
+	if proxyStateClean(true, own, "", own, alive, pacDead) {
+		t.Error("指向自己不应算干净")
+	}
+	if !proxyStateClean(false, "", "", own, alive, pacDead) {
+		t.Error("直连无 PAC 应算干净")
+	}
+	if !proxyStateClean(true, "127.0.0.1:10808", "", own, alive, pacDead) {
+		t.Error("有效用户代理应算干净")
+	}
+}
+
+// TestPacLoopbackDeadHTTPProbe 本机 PAC 端口有人监听但取不到（404）也算失效，
+// 能正常取到的不算；非本机 PAC 不探测。
+func TestPacLoopbackDeadHTTPProbe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 4096)
+				_, _ = c.Read(buf)
+				_, _ = c.Write([]byte("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"))
+			}(conn)
+		}
+	}()
+	if !pacLoopbackDead("http://" + ln.Addr().String() + "/proxy.pac") {
+		t.Error("本机 PAC 返回 404 应判失效")
+	}
+
+	ln2, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln2.Close()
+	go func() {
+		for {
+			conn, err := ln2.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 4096)
+				_, _ = c.Read(buf)
+				body := "function FindProxyForURL(u,h){return 'DIRECT';}"
+				_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+			}(conn)
+		}
+	}()
+	if pacLoopbackDead("http://" + ln2.Addr().String() + "/proxy.pac") {
+		t.Error("能取到的本机 PAC 不应判失效")
+	}
+}

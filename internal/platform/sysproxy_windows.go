@@ -117,71 +117,138 @@ func disableProxyLocked(key registry.Key) error {
 	return nil
 }
 
-// restoreLocked 还原接管前的状态。原代理若指向本机已失效端口（旧代理软件没在运行），
-// 原样恢复只会让所有网站打不开，此时改为关掉系统代理。
-// 返回给用户看的说明。
-func restoreLocked(key registry.Key) (string, error) {
-	note := "已恢复接管前的系统代理"
-	switch {
-	case proxyOrigOn && proxyOrigAddr != "" && proxyAllLoopbackDead(proxyOrigAddr):
-		if err := disableProxyLocked(key); err != nil {
-			return "", err
-		}
-		note = "原来的本机代理（" + proxyOrigAddr + "）没有在运行，已关掉系统代理恢复直连"
-	case proxyOrigOn && proxyOrigAddr != "":
-		if err := key.SetStringValue("ProxyServer", proxyOrigAddr); err != nil {
-			return "", err
-		}
-		if err := key.SetDWordValue("ProxyEnable", 1); err != nil {
-			return "", err
-		}
-		refreshWinINET()
-	default:
-		if err := disableProxyLocked(key); err != nil {
-			return "", err
-		}
-		note = "已关掉系统代理，恢复直连"
+// readProxyStateLocked 读当前 ProxyEnable/ProxyServer/AutoConfigURL。
+func readProxyStateLocked(key registry.Key) (enable bool, server, pac string) {
+	if v, _, err := key.GetIntegerValue("ProxyEnable"); err == nil {
+		enable = v != 0
 	}
-	// 还原接管前保存的 PAC 与绕过列表（原来没有就删掉我们写的）。
-	if strings.TrimSpace(proxyOrigPAC) != "" {
-		_ = key.SetStringValue("AutoConfigURL", proxyOrigPAC)
+	server, _, _ = key.GetStringValue("ProxyServer")
+	pac, _, _ = key.GetStringValue("AutoConfigURL")
+	return enable, server, pac
+}
+
+// applyRestorePlanLocked 按计划写回注册表（PAC/绕过为空则删值）。
+func applyRestorePlanLocked(key registry.Key, plan proxyRestorePlan) error {
+	if plan.server != "" {
+		if err := key.SetStringValue("ProxyServer", plan.server); err != nil {
+			return err
+		}
+	} else {
+		_ = key.DeleteValue("ProxyServer")
+	}
+	enable := uint32(0)
+	if plan.enable {
+		enable = 1
+	}
+	if err := key.SetDWordValue("ProxyEnable", enable); err != nil {
+		return err
+	}
+	if strings.TrimSpace(plan.pac) != "" {
+		_ = key.SetStringValue("AutoConfigURL", plan.pac)
 	} else {
 		_ = key.DeleteValue("AutoConfigURL")
 	}
-	if proxyOrigOverride != "" {
-		_ = key.SetStringValue("ProxyOverride", proxyOrigOverride)
+	if plan.override != "" {
+		_ = key.SetStringValue("ProxyOverride", plan.override)
 	} else {
 		_ = key.DeleteValue("ProxyOverride")
 	}
 	refreshWinINET()
+	return nil
+}
+
+// sweepLocked 对当前注册表状态做清扫：清失效 PAC、指向自己/死本机端口的
+// 系统代理；有效用户代理不动。断开、一键恢复、连接失败收尾共用，
+// 保证三条路径清理等效。写后回读验证，不干净再扫一轮。
+func sweepLocked(key registry.Key, ownAddr string) (string, error) {
+	note := ""
+	for attempt := 0; attempt < 2; attempt++ {
+		enable, server, pac := readProxyStateLocked(key)
+		plan := planProxySweep(enable, server, pac, ownAddr, addrListening, pacLoopbackDead)
+		note = plan.note
+		if !plan.disable && !plan.clearServer && !plan.deletePAC {
+			return note, nil
+		}
+		if plan.deletePAC {
+			_ = key.DeleteValue("AutoConfigURL")
+		}
+		if plan.clearServer {
+			_ = key.DeleteValue("ProxyServer")
+		}
+		if plan.disable {
+			if err := key.SetDWordValue("ProxyEnable", 0); err != nil {
+				return "", err
+			}
+		}
+		refreshWinINET()
+		enable, server, pac = readProxyStateLocked(key)
+		if proxyStateClean(enable, server, pac, ownAddr, addrListening, pacLoopbackDead) {
+			return note, nil
+		}
+	}
+	return note, fmt.Errorf("系统代理清理后回读仍不干净，请点一键恢复网络")
+}
+
+// restoreLocked 还原接管前的状态，再清扫一遍残留并回读验证：
+// 原代理/PAC 已失效的不写回（写回去正是断开后网站打不开的成因），
+// 仍有效的用户代理正常恢复。返回给用户看的说明。
+func restoreLocked(key registry.Key, ownAddr string) (string, error) {
+	plan := planProxyRestore(proxyOrigOn, proxyOrigAddr, proxyOrigPAC, proxyOrigOverride, addrListening, pacLoopbackDead)
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if err = applyRestorePlanLocked(key, plan); err != nil {
+			continue
+		}
+		enable, server, pac := readProxyStateLocked(key)
+		// 回读须与计划一致且干净（不指向自己/死代理、无死 PAC），
+		// 不一致就重写一轮，防别的软件同时改注册表或写入没落盘。
+		matches := enable == plan.enable && strings.TrimSpace(pac) == strings.TrimSpace(plan.pac) &&
+			(!plan.enable || server == plan.server)
+		if matches && proxyStateClean(enable, server, pac, ownAddr, addrListening, pacLoopbackDead) {
+			err = nil
+			break
+		}
+		err = fmt.Errorf("系统代理恢复后回读不一致（开关=%v 地址=%q PAC=%q）", enable, server, pac)
+	}
 	proxySaved = false
 	proxyOrigOn = false
 	proxyOrigAddr = ""
 	proxyOrigPAC = ""
 	proxyOrigOverride = ""
-	return note, nil
+	if err != nil {
+		// 还原没落稳时至少把有害残留清掉，保证能直连上网。
+		_, _ = sweepLocked(key, ownAddr)
+		return "", err
+	}
+	// 还原后再扫一遍：计划外残留（自己端口、死 PAC）一并清掉，
+	// 与一键恢复网络等效；刚恢复的有效用户代理不会被动。
+	if _, serr := sweepLocked(key, ownAddr); serr != nil {
+		return plan.note, serr
+	}
+	return plan.note, nil
 }
 
-// RestoreSystemProxy 还原接管前的系统代理状态；没保存过则无操作。
-func RestoreSystemProxy() error {
+// RestoreSystemProxy 断开/连接失败收尾用：还原接管前的系统代理
+// （失效的原代理/PAC 不写回），没保存过也清扫指向自己/死本机端口的
+// 残留，与一键恢复网络等效；仍有效的用户代理不动。
+func RestoreSystemProxy(ownAddr string) error {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
-	if !proxySaved {
-		return nil
-	}
 	key, err := openInternetSettings()
 	if err != nil {
 		return err
 	}
 	defer key.Close()
-	_, err = restoreLocked(key)
+	if proxySaved {
+		_, err = restoreLocked(key, ownAddr)
+		return err
+	}
+	_, err = sweepLocked(key, ownAddr)
 	return err
 }
 
 // RecoverSystemProxy 是「一键恢复网络」用的真恢复：不依赖本次进程是否接管过。
-// 先还原保存的原状态；没有保存记录时（已断开、软件重启过），
-// 若系统代理指向本机已失效端口或指向 HomeLink 自己的端口，就关掉它恢复直连；
-// 指向仍在监听的本机代理或非本机代理时不动，避免误关用户正在用的代理。
+// 与断开清理共用同一套还原+清扫逻辑。
 func RecoverSystemProxy(ownAddr string) (string, error) {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
@@ -190,47 +257,16 @@ func RecoverSystemProxy(ownAddr string) (string, error) {
 		return "", err
 	}
 	defer key.Close()
-
 	if proxySaved {
-		return restoreLocked(key)
+		return restoreLocked(key, ownAddr)
 	}
-	// 残留 PAC 指向已失效本机端口时，浏览器会被它劫走打不开网站，先清。
-	if pac, _, err := key.GetStringValue("AutoConfigURL"); err == nil && pacLoopbackDead(pac) {
-		_ = key.DeleteValue("AutoConfigURL")
-		refreshWinINET()
-		if enable, _, err := key.GetIntegerValue("ProxyEnable"); err != nil || enable == 0 {
-			return "已清掉残留的失效 PAC（" + pac + "），恢复直连", nil
-		}
-	}
-	enable, _, err := key.GetIntegerValue("ProxyEnable")
-	if err != nil || enable == 0 {
-		return "系统代理本来就是关的，网络是直连状态", nil
-	}
-	server, _, err := key.GetStringValue("ProxyServer")
-	if err != nil || server == "" {
-		if err := disableProxyLocked(key); err != nil {
-			return "", err
-		}
-		return "已关掉系统代理，恢复直连", nil
-	}
-	if ownAddr != "" && proxyPointsAt(server, ownAddr) {
-		if err := disableProxyLocked(key); err != nil {
-			return "", err
-		}
-		return "已清掉残留的 HomeLink 系统代理（" + server + "），恢复直连", nil
-	}
-	if proxyAllLoopbackDead(server) {
-		if err := disableProxyLocked(key); err != nil {
-			return "", err
-		}
-		return "系统代理指向没有在运行的本机端口（" + server + "），已关掉恢复直连", nil
-	}
-	return "系统代理指向 " + server + " 且端口有响应，未改动；若仍打不开网站，请确认那个代理软件在运行", nil
+	return sweepLocked(key, ownAddr)
 }
 
-// ClearStaleOwnProxy 启动时清残留：上次异常退出可能把系统代理留在 HomeLink 自己的端口上，
-// 内核没跑时所有网站都会打不开。只清全部条目都指向 ownAddr、
-// 且 ownAddr 上没有活着的监听者（自家内核还在跑就不清）的，不动其他代理。
+// ClearStaleOwnProxy 启动时清残留：上次异常退出可能把系统代理留在 HomeLink
+// 自己的端口上、或留下指向死本机端口的 PAC，内核没跑时网站都会打不开。
+// 只清全部条目都指向 ownAddr 且 ownAddr 上没有活监听者的系统代理
+// （自家内核还在跑就不清），失效本机 PAC 一并删，不动其他代理。
 // 调用方须先确认单实例，二次双击的进程不许走到这里。
 func ClearStaleOwnProxy(ownAddr string) {
 	if ownAddr == "" {
@@ -246,6 +282,10 @@ func ClearStaleOwnProxy(ownAddr string) {
 		return
 	}
 	defer key.Close()
+	if pac, _, err := key.GetStringValue("AutoConfigURL"); err == nil && pacLoopbackDead(pac) {
+		_ = key.DeleteValue("AutoConfigURL")
+		refreshWinINET()
+	}
 	enable, _, err := key.GetIntegerValue("ProxyEnable")
 	if err != nil || enable == 0 {
 		return
