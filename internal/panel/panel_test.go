@@ -24,4 +24,18 @@ func TestPanelHomeSwitchAndResultRendering(t *testing.T) {
 	if strings.Contains(html, "__VERSION__") {
 		t.Error("版本占位符应已替换")
 	}
+	// 注册激活：弹窗先于 WARP 欢迎界面，未激活不弹欢迎界面，
+	// 设置页能看到已注册名字，WARP「注册新账户」文案不改。
+	for _, want := range []string{
+		`id="activationWrap"`, "注册激活", "没有激活码请找发布者领取",
+		"/api/guardian/activation", "已注册：", "注册新账户（推荐）",
+		"activationState().activated",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("面板应包含 %q", want)
+		}
+	}
+	if strings.Contains(html, "没有自己的服务器") {
+		t.Error("隐私文案不应再宣称没有自己的服务器")
+	}
 }

@@ -267,7 +267,10 @@ async function copyText(text){
   toast(ok?"已复制":"复制失败，长按手动复制吧",ok?3000:5000,!ok);
 }
 async function getJSON(url){
-  const r=await fetch(url);if(!r.ok)throw new Error("HTTP "+r.status);return r.json();
+  const r=await fetch(url);
+  let d=null;try{d=await r.json();}catch(e){}
+  if(!r.ok)throw new Error((d&&d.error)||("HTTP "+r.status));
+  return d;
 }
 async function postJSON(url,body){
   const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},
@@ -403,7 +406,7 @@ $("filterBtn").onclick=async()=>{
     const resp=await loadNodes();await loadStatus();
     const n=(resp.nodes||[]).length;
     toast("筛出 "+n+" 个节点");
-  }catch(e){toast("筛选失败，稍后再试",4000,true);}
+  }catch(e){toast(e.message||"筛选失败，稍后再试",5000,true);}
   b.disabled=false;b.textContent="筛选";
 };
 $("refreshBtn").onclick=async()=>{
