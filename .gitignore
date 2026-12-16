@@ -6,3 +6,9 @@ android-app/build/
 android-app/native/
 *.syso
 HomeLink-Windows-*-Setup.exe
+
+# iOS 构建产物（gomobile/XcodeGen 生成，不进仓库）
+ios.mod
+ios.sum
+ios-app/Frameworks/*.xcframework/
+ios-app/HomeLink.xcodeproj/
