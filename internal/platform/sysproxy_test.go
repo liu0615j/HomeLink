@@ -110,3 +110,19 @@ func TestSystemProxyEffectiveAndPAC(t *testing.T) {
 		t.Error("空 PAC 不应判 dead")
 	}
 }
+
+func TestLoopbackProxyPorts(t *testing.T) {
+	got := loopbackProxyPorts("http=127.0.0.1:10808;https=127.0.0.1:10808;socks=127.0.0.1:10809", "127.0.0.1:17890")
+	if len(got) != 2 || got[0] != 10808 || got[1] != 10809 {
+		t.Errorf("应提取去重本机端口: %v", got)
+	}
+	// 自家端口与非本机条目排除。
+	got = loopbackProxyPorts("127.0.0.1:17890", "127.0.0.1:17890")
+	if len(got) != 0 {
+		t.Errorf("自家端口应排除: %v", got)
+	}
+	got = loopbackProxyPorts("192.168.1.1:7890", "")
+	if len(got) != 0 {
+		t.Errorf("非本机代理不应纳入本地探测: %v", got)
+	}
+}

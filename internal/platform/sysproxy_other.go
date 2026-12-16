@@ -18,3 +18,6 @@ func ClearStaleOwnProxy(ownAddr string) {}
 
 // SystemProxyPointsAt 在非 Windows 上无法判断（known=false）。
 func SystemProxyPointsAt(ownAddr string) (points, known bool) { return false, false }
+
+// SystemProxyLoopbackPorts 非 Windows 无系统代理注册表，返回空。
+func SystemProxyLoopbackPorts(ownAddr string) []int { return nil }

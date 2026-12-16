@@ -255,3 +255,22 @@ func ClearStaleOwnProxy(ownAddr string) {
 		_ = disableProxyLocked(key)
 	}
 }
+
+// SystemProxyLoopbackPorts 读注册表系统代理设置，返回其中指向本机
+// 的代理端口（排除 ownAddr 自家端口）。代理软件开着系统代理时，
+// 这里就是它的真实端口；开关没开也照读（ProxyServer 可能还留着
+// 它的地址，端口探测会确认是否真在监听）。
+func SystemProxyLoopbackPorts(ownAddr string) []int {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	key, err := openInternetSettings()
+	if err != nil {
+		return nil
+	}
+	defer key.Close()
+	server, _, err := key.GetStringValue("ProxyServer")
+	if err != nil {
+		return nil
+	}
+	return loopbackProxyPorts(server, ownAddr)
+}

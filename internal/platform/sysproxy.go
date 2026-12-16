@@ -3,6 +3,7 @@ package platform
 import (
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -119,4 +120,31 @@ func addrListening(addr string) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+// loopbackProxyPorts 从 ProxyServer 字符串里提取本机代理端口（去重、
+// 排除 ownAddr 指向的自家端口）。别的代理软件若开了系统代理，
+// 它的真实端口就在这里，比猜常见端口可靠。
+func loopbackProxyPorts(server, ownAddr string) []int {
+	var out []int
+	seen := map[int]bool{}
+	for _, e := range proxyEntries(server) {
+		if ownAddr != "" && strings.EqualFold(e, ownAddr) {
+			continue
+		}
+		if !isLoopbackAddr(e) {
+			continue
+		}
+		_, portStr, err := net.SplitHostPort(e)
+		if err != nil {
+			continue
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port <= 0 || port > 65535 || seen[port] {
+			continue
+		}
+		seen[port] = true
+		out = append(out, port)
+	}
+	return out
 }
