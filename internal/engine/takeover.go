@@ -61,7 +61,7 @@ func (a *App) applyTakeoverMode(ctx context.Context, mode string) {
 			a.mu.Unlock()
 			return
 		}
-		_ = platform.RestoreSystemProxy()
+		_ = platform.RestoreSystemProxy(a.proxyAddr())
 		a.mu.Lock()
 		a.tunOn, a.sysProxyOn = true, false
 		a.modeNote = "虚拟网卡 TUN 已接管全部流量"
@@ -149,9 +149,10 @@ func (a *App) teardownTakeover() {
 		_ = a.kernel.Control().PatchTun(ctx, false)
 		cancel()
 	}
-	// 不看 sysProxyOn 标记：标记可能已先被清掉，但保存的原代理状态还在，
-	// 没保存过时 Restore 本身是无操作。
-	_ = platform.RestoreSystemProxy()
+	// 不看 sysProxyOn 标记：标记可能已先被清掉，但保存的原代理状态还在；
+	// 没保存过时 Restore 也会清扫指向自己/死本机端口的残留，
+	// 断开、连接失败收尾与一键恢复网络清理等效。
+	_ = platform.RestoreSystemProxy(a.proxyAddr())
 }
 
 // recoverNetwork 「一键恢复网络」：拆接管之外，还要清掉指向已失效本机端口的
