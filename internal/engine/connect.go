@@ -62,7 +62,7 @@ func (a *App) ensureKernelForce(ctx context.Context, gen uint64, homeCC, pinnedI
 	}
 	if len(eps) == 0 && len(alt) == 0 {
 		if !hasAcct {
-			return errors.New("还没有 WARP 账户：请先在账户页注册或导入，再开启连接")
+			return errors.New("还没有 WARP 账户：请先在「配置」页账号区注册或导入，再开启连接")
 		}
 		return errors.New("没有可用前置：端点池为空且无本地代理，请检查网络，或先开本地加速软件")
 	}

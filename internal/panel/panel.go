@@ -1,6 +1,6 @@
 // Package panel 内嵌两块本地面板页面与图标资源。
 //
-// 新面板是六页单页应用（首页 / WARP / 住宅 / 账户 / 设置 / 日志），
+// 新面板是四页单页应用（首页 / 配置 / 数据 / 设置），
 // 旧面板是节点列表页（/hunter）。两块页面的 HTML/CSS/JS 均为本项目自写，
 // 只通过 HTTP API 与后端通信，字段契约见 engine 的 status 接口。
 package panel

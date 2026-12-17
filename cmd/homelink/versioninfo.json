@@ -7,13 +7,13 @@
         "FileType": "01",
         "FileVersion": {
             "Build": 0,
-            "Major": 14,
+            "Major": 15,
             "Minor": 0,
             "Patch": 0
         },
         "ProductVersion": {
             "Build": 0,
-            "Major": 14,
+            "Major": 15,
             "Minor": 0,
             "Patch": 0
         }
@@ -24,12 +24,12 @@
         "Comments": "家链 HomeLink：WARP 前置 + 家宽出口链式连接",
         "CompanyName": "HomeLink",
         "FileDescription": "家链 HomeLink",
-        "FileVersion": "v14",
+        "FileVersion": "v15",
         "InternalName": "HomeLink",
         "LegalCopyright": "HomeLink contributors",
         "OriginalFilename": "家链.exe",
         "ProductName": "家链 HomeLink",
-        "ProductVersion": "v14"
+        "ProductVersion": "v15"
     },
     "VarFileInfo": {
         "Translation": {

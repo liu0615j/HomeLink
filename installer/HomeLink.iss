@@ -4,11 +4,11 @@
 ; 账户数据在 %LOCALAPPDATA%\HomeLink\link（与安装目录分离），
 ; 升级覆盖与卸载都不删账户数据，升级不用重新注册账户。
 ; 本文件须以 UTF-8 BOM 保存，否则 ISCC 读中文会乱码。
-; CI 构建：ISCC /DAppVersion=v14 installer\HomeLink.iss
+; CI 构建：ISCC /DAppVersion=v15 installer\HomeLink.iss
 ;   （先在仓库根目录构建出 家链.exe，产物 HomeLink-Windows-<版本>-Setup.exe）
 
 #ifndef AppVersion
-  #define AppVersion "v14"
+  #define AppVersion "v15"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\家链.exe"

@@ -184,7 +184,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0;color:#111111}
 }
 
 /* 小火箭式内部结构：白底列表、顶部标题、底部标签栏、右侧连接开关。
-   桌面宽屏铺开到 1180px，不再锁在中间窄栏；顶栏与底栏整幅宽、
+   桌面宽屏铺开，不再锁在中间窄栏；顶栏与底栏整幅宽、
    纯色背景（毛玻璃 backdrop-filter 会让安卓 WebView 固定栏下滑跟跑/滞后）。 */
 .mobilebar{display:flex;align-items:center;gap:9px;width:100%;margin:0;
   padding:14px max(16px,calc((100% - 1180px)/2 + 16px)) 10px;
@@ -264,7 +264,44 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
 @media (min-width:1000px){
   .page.on{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
   .page.on>h1,.page.on>.subtitle{grid-column:1/-1}
-  #page-warp.on>.card,#page-resi.on>.card,#page-acct.on>.card,#page-log.on>.card{grid-column:1/-1}
+  #page-config.on>.card,#page-data.on>.card{grid-column:1/-1}
+}
+
+/* v15：左右铺满 + 应用外壳布局。内容不再限宽，随窗口左右铺满；
+   底栏不再 position:fixed（安卓 WebView 下滑会跟跑/滞后），改静态
+   排在外壳最下面，中间内容区单独滚动，底栏不参与滚动。 */
+html,body{height:100%;overflow:hidden}
+body{min-height:0}
+.layout{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.mobilebar{order:0;flex:none;position:static;padding:14px 24px 10px}
+.main{order:1;flex:1;min-height:0;max-width:none;width:100%;margin:0;
+  padding:18px 24px 24px;overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.sidenav{order:2;flex:none;position:static;width:100%;
+  padding:6px 24px calc(6px + env(safe-area-inset-bottom));
+  transform:none;will-change:auto}
+@media (max-width:720px){
+  .mobilebar{padding:14px 16px 10px}
+  .main{padding:16px 14px 20px}
+  .sidenav{padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+}
+/* v15 四标签：首页 / 配置 / 数据 / 设置。底栏圆角胶囊、白底黑字，
+   选中项黑底白字；退出按钮移到设置页危险区，底栏只留四项。 */
+.sidenav{gap:6px;border-top:1px solid #e5e5e7}
+.navbtn{border-radius:999px;padding:7px 2px;color:#555555}
+.navbtn:hover{color:#111111}
+.navbtn.on{background:#111111;color:#ffffff}
+.secttl{font-size:20px;font-weight:800;margin:20px 0 10px;grid-column:1/-1}
+.secttl:first-of-type{margin-top:4px}
+.secttl span{font-size:13px;font-weight:400;color:#8e8e93;margin-left:8px}
+@media (min-width:1000px){
+  .sidenav{justify-content:center}
+  .navbtn{flex:0 1 240px}
+}
+/* 超宽屏三栏，卡片铺满左右不留空 */
+@media (min-width:1600px){
+  .page.on{grid-template-columns:1fr 1fr 1fr}
+  #page-home.on{grid-template-columns:1fr 1fr}
 }
 </style>
 </head>
@@ -276,13 +313,9 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
       <div><div class="nm">家链<span class="ver">__VERSION__</span></div><div class="sub">HomeLink</div></div>
     </div>
     <button class="navbtn on" data-page="home"></button>
-    <button class="navbtn" data-page="warp"></button>
-    <button class="navbtn" data-page="resi"></button>
-    <button class="navbtn" data-page="acct"></button>
+    <button class="navbtn" data-page="config"></button>
+    <button class="navbtn" data-page="data"></button>
     <button class="navbtn" data-page="settings"></button>
-    <button class="navbtn" data-page="log"></button>
-    <div class="navspacer"></div>
-    <button class="exitbtn" id="exitBtn">退出</button>
   </nav>
 
   <div class="mobilebar"><img src="/guardian-icon.png" alt=""><span class="nm">家链 HomeLink</span><span class="tag">__VERSION__</span></div>
@@ -347,13 +380,14 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
     </div>
   </section>
 
-  <!-- ================= WARP ================= -->
-  <section class="page" id="page-warp">
-    <h1>前置</h1>
-    <p class="subtitle">第一段 · WARP / Cloudflare 隧道</p>
+  <!-- ================= 配置：前置 + 家宽 + 账号 ================= -->
+  <section class="page" id="page-config">
+    <h1>配置</h1>
+    <p class="subtitle">前置、家宽与 WARP 账户都在这一页</p>
+    <h2 class="secttl">前置<span>第一段 · WARP / Cloudflare 隧道</span></h2>
     <div class="card">
       <h2>纯 WARP 出口</h2>
-      <p>这一条只走 Cloudflare 的 MASQUE 隧道：端点会并行测速、自动挑延迟最低的，连通后按总览页选的方式接管流量，出口是 Cloudflare 的地址。单独开它也能用。</p>
+      <p>这一条只走 Cloudflare 的 MASQUE 隧道：端点会并行测速、自动挑延迟最低的，连通后按首页选的方式接管流量，出口是 Cloudflare 的地址。单独开它也能用。</p>
       <div class="swrow">
         <button class="sw" id="warpSwitch" aria-label="WARP 开关"></button>
         <div><div class="swtitle">前置线路</div><div class="swdesc" id="warpSwitchDesc">已关闭</div></div>
@@ -392,12 +426,8 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
       <p class="err" id="warpError"></p>
       <button class="btn" id="warpBugBtn" style="display:none">抓一份 BUG 报告</button>
     </div>
-  </section>
 
-  <!-- ================= 住宅 ================= -->
-  <section class="page" id="page-resi">
-    <h1>家宽</h1>
-    <p class="subtitle">第二段 · 家庭宽带出口</p>
+    <h2 class="secttl">家宽<span>第二段 · 家庭宽带出口</span></h2>
     <div class="card">
       <h2>第二段出口</h2>
       <p>这一条把流量再送进一台志愿者家里的宽带节点，出口看起来就是普通家庭宽带。节点会自动拉取，断线会自动接上备用节点。一般等第一段通了再开它；如果你在设置里填了订阅、或者本机已经开着别的代理，也可以直接开。</p>
@@ -435,12 +465,8 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
       <p class="err" id="homeError"></p>
       <button class="btn" id="homeBugBtn" style="display:none">抓一份 BUG 报告</button>
     </div>
-  </section>
 
-  <!-- ================= 账户 ================= -->
-  <section class="page" id="page-acct">
-    <h1>账户</h1>
-    <p class="subtitle">WARP 账户保存在本机</p>
+    <h2 class="secttl">账号<span>WARP 账户保存在本机</span></h2>
     <div class="card">
       <h2>我的 WARP 账户</h2>
       <p>可以存多个账户，随时切换；也可以把别的工具（比如 usque 类工具）导出的密钥 JSON 导入进来。密钥只存在这台设备上。</p>
@@ -546,15 +572,16 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
       <div class="row">
         <button class="btn red" id="resetBtn">重置为首次打开</button>
         <button class="btn red" id="uninstallBtn">卸载家链</button>
+        <button class="btn" id="exitBtn">退出家链</button>
       </div>
       <p class="note">重置会保留端点缓存这类不敏感数据，省得从零测速；卸载会把数据清干净，程序文件本身还要你手动删掉。</p>
     </div>
   </section>
 
-  <!-- ================= 日志 ================= -->
-  <section class="page" id="page-log">
-    <h1>记录</h1>
-    <p class="subtitle">出问题时先看这里</p>
+  <!-- ================= 数据：记录 + BUG 报告 ================= -->
+  <section class="page" id="page-data">
+    <h1>数据</h1>
+    <p class="subtitle">记录与 BUG 报告，出问题时先看这里</p>
     <div class="card">
       <h2>运行日志</h2>
       <p class="note" id="logPrivacyLine"></p>
@@ -660,12 +687,10 @@ const CC_NAMES={JP:"日本",US:"美国",KR:"韩国",GB:"英国",DE:"德国",TW:"
 /* ============ 导航 ============ */
 const ICONS={
  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/></svg>',
- warp:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
- resi:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V9l8-6 8 6v11"/><path d="M9 20v-6h6v6"/></svg>',
- acct:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>',
+ config:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',
- log:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18H5z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>'};
-const NAV_LABELS={home:"首页",warp:"前置",resi:"家宽",acct:"账号",settings:"设置",log:"记录"};
+ data:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>'};
+const NAV_LABELS={home:"首页",config:"配置",data:"数据",settings:"设置"};
 document.querySelectorAll(".navbtn").forEach(b=>{
   const p=b.dataset.page;b.innerHTML=ICONS[p]+"<span>"+NAV_LABELS[p]+"</span>";
   b.onclick=()=>showPage(p);
@@ -673,7 +698,7 @@ document.querySelectorAll(".navbtn").forEach(b=>{
 function showPage(p){
   document.querySelectorAll(".page").forEach(s=>s.classList.toggle("on",s.id==="page-"+p));
   document.querySelectorAll(".navbtn").forEach(b=>b.classList.toggle("on",b.dataset.page===p));
-  window.scrollTo(0,0);
+  const m=document.querySelector(".main");if(m)m.scrollTop=0;
 }
 
 /* ============ 本地状态与防抖守卫 ============ */
@@ -1081,7 +1106,7 @@ $("homeRefreshBtn").onclick=async()=>{
 };
 $("homeBugBtn").onclick=()=>saveBugReport();
 
-/* ---- 账户页 ---- */
+/* ---- 配置页 · 账号区 ---- */
 function anyConnected(){return effOn("warp")||effStarting("warp")||effOn("home")||effStarting("home");}
 function renderAccounts(){
   const list=Array.isArray(S.warpAccounts)?S.warpAccounts:[];
@@ -1259,8 +1284,8 @@ $("zeroLogSwitch2").onclick=toggleZeroLog;
 async function dangerAction(kind){
   const isReset=kind==="reset";
   const first=isReset
-    ?"重置会删掉本机保存的账户密钥、全部设置和谷歌登录状态，回到首次打开的样子，重置后需重新登录。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定重置吗？"
-    :"卸载会停掉连接、删掉本机全部数据（包括账户密钥和缓存）。密钥没有提前导出备份的话，找不回来。建议先去账户页导出。确定卸载吗？";
+    ?"重置会删掉本机保存的账户密钥、全部设置和谷歌登录状态，回到首次打开的样子，重置后需重新登录。密钥没有提前导出备份的话，找不回来。建议先去「配置」页账号区导出。确定重置吗？"
+    :"卸载会停掉连接、删掉本机全部数据（包括账户密钥和缓存）。密钥没有提前导出备份的话，找不回来。建议先去「配置」页账号区导出。确定卸载吗？";
   if(!confirm(first))return;
   if(!confirm("再确认一次：密钥已经备份好了吗？点确定就开始"+(isReset?"重置":"卸载")+"。"))return;
   try{
@@ -1412,7 +1437,7 @@ $("welcomeLater").onclick=()=>{
   toast("好，拨连接开关时还会再提醒你");
 };
 $("welcomeImport").onclick=()=>{
-  welcomeDismissed=true;renderWelcome();showPage("acct");
+  welcomeDismissed=true;renderWelcome();showPage("config");
   $("importFold").open=true;
   setTimeout(()=>$("importText").focus(),60);
   toast("把密钥 JSON 粘贴到这里，再点导入");
