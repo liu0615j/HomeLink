@@ -320,6 +320,26 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (min-width:1000px){
   .navbtn{flex:0 1 132px;max-width:132px;margin:0}
 }
+
+/* v17：底栏选中黑椭圆强修。v16 真机黑块仍占约四分之一屏宽且过高，
+   根因是选中背景铺满整个按钮。改为按钮只作等宽点按区（透明），
+   选中黑底是居中固定尺寸小胶囊（手机 64x42、桌面 76x42），
+   与按钮/字体缩放脱钩，黑块面积明显变小。 */
+.sidenav{min-height:0;align-items:center;gap:0}
+.navbtn{position:relative;flex:1 1 0;max-width:none;margin:0;
+  padding:5px 2px;font-size:11px;line-height:1.2;gap:1px;
+  background:transparent;border-radius:0;color:#555555}
+.navbtn svg{width:18px;height:18px;flex-basis:18px;position:relative;z-index:1}
+.navbtn span{position:relative;z-index:1}
+.navbtn:hover{background:transparent;color:#111111}
+.navbtn.on{background:transparent;color:#ffffff;font-weight:700}
+.navbtn.on::before{content:"";position:absolute;left:50%;top:50%;
+  width:64px;height:42px;transform:translate(-50%,-50%);
+  background:#111111;border-radius:999px;z-index:0}
+@media (min-width:1000px){
+  .navbtn{flex:0 1 120px;max-width:120px}
+  .navbtn.on::before{width:76px;height:42px}
+}
 </style>
 </head>
 <body>

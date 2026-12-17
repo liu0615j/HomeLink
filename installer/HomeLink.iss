@@ -8,7 +8,7 @@
 ;   （先在仓库根目录构建出 家链.exe，产物 HomeLink-Windows-<版本>-Setup.exe）
 
 #ifndef AppVersion
-  #define AppVersion "v16"
+  #define AppVersion "v17"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\家链.exe"
