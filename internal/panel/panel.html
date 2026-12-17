@@ -340,6 +340,20 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .navbtn{flex:0 1 120px;max-width:120px}
   .navbtn.on::before{width:76px;height:42px}
 }
+
+/* v18：彻底去掉选中态黑色填充。v17 真机黑椭圆仍过大（WebView/系统
+   字号缩放放大），改为选中只黑字加粗+图标变黑+下方小圆点，
+   未选中灰色，无任何大黑块，缩放也不会放大出黑底。 */
+.navbtn{color:#8e8e93;background:transparent;border-radius:0}
+.navbtn:hover{background:transparent;color:#111111}
+.navbtn.on{background:transparent;color:#111111;font-weight:700}
+.navbtn.on::before{content:none;display:none}
+.navbtn.on::after{content:"";position:absolute;left:50%;bottom:1px;
+  width:5px;height:5px;margin-left:-2.5px;border-radius:50%;
+  background:#111111;z-index:1}
+@media (min-width:1000px){
+  .navbtn.on::before{content:none;display:none}
+}
 </style>
 </head>
 <body>

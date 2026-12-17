@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v17 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v18 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v17（安卓 versionCode 19 / versionName 1.0.18；iOS 1.0.18 (19)）。
+  当前版本 v18（安卓 versionCode 20 / versionName 1.0.19；iOS 1.0.19 (20)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与数据页记录里。
@@ -194,7 +194,10 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   v16 真机反馈（2026-12-17 16:05）：手机顶部长 IPv6 地址已
   完整换行显示、连接变绿，但底栏选中黑椭圆仍过大。v17 只修
   底栏选中样式：选中黑底改为居中固定小胶囊（手机 64x42px），
-  按钮只作等宽点按区；尚未真机验证。
+  按钮只作等宽点按区。
+  v17 真机反馈（2026-12-17 16:28）：底栏选中黑椭圆在真机上
+  仍然很大。v18 彻底去掉选中态黑色填充，选中只黑字加粗、
+  图标变黑并加下方小圆点指示，未选中灰色；尚未真机验证。
   安卓断开恢复、安卓自动重连、Windows 连接中切换代理共享、
   后台停用/恢复仍待真机测试。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。

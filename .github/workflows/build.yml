@@ -29,7 +29,7 @@ jobs:
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $v = $env:GITHUB_REF -replace "refs/tags/", ""
           } else {
-            $v = "v17"
+            $v = "v18"
           }
           "version=$v" >> $env:GITHUB_OUTPUT
 
