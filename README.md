@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v12 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v13 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v12（安卓 versionCode 15 / versionName 1.0.14；iOS 1.0.11 (12)）。
+  当前版本 v13（安卓 versionCode 15 / versionName 1.0.14；iOS 1.0.14 (15)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与记录里。
@@ -166,7 +166,11 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   系统代理（国内直连常被挡、浏览器靠别的代理软件能通时，登录
   不再卡在「无法联系后台」），代理连接层失败自动回退直连，
   失败原因按阶段显示。仅 PAC、无 ProxyServer 时仍直连。
-  v11/v12 尚未真机验证。
+  v13 整理安卓 1.0.12–1.0.14 修复（谷歌登录改 iOS 类型客户端
+  回跳、自动连接端点排序含 IPv6、共享地址显示）并修复 Windows
+  连接中切换代理共享不生效（改重建内核）。2026-12-17 真机验证：
+  Windows 与安卓谷歌登录、后台同意、连接变绿、断开恢复、双向
+  代理共享均已通过。iOS 仍未签名、未装真机。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，

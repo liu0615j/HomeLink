@@ -44,3 +44,43 @@ func TestReadLanIPFile(t *testing.T) {
 		}
 	}
 }
+
+func TestLanShareDesktopActive(t *testing.T) {
+	cases := []struct {
+		name                              string
+		on, cfgOn, connected, running, ok bool
+		want                              bool
+	}{
+		{"全满足", true, true, true, true, true, true},
+		{"开关开但内核配置没带上（热重载假生效）", true, false, true, true, true, false},
+		{"开关关", false, true, true, true, true, false},
+		{"未连接", true, true, false, true, true, false},
+		{"内核没跑", true, true, true, false, true, false},
+		{"未登录放行", true, true, true, true, false, false},
+	}
+	for _, c := range cases {
+		if got := lanShareDesktopActive(c.on, c.cfgOn, c.connected, c.running, c.ok); got != c.want {
+			t.Errorf("%s: lanShareDesktopActive=%v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSetLanShareKernelNotRunningSavesOnly(t *testing.T) {
+	a := testApp(t)
+	a.android = nil
+	note := a.setLanShare(true)
+	if !a.lanShareOn() {
+		t.Fatal("开关应保存为开")
+	}
+	if note == "" {
+		t.Fatal("应返回说明")
+	}
+	st := a.lanShareStatus()
+	if st["on"] != true || st["active"] != false {
+		t.Fatalf("内核没跑时不应报 active: %+v", st)
+	}
+	a.setLanShare(false)
+	if a.lanShareOn() {
+		t.Fatal("开关应保存为关")
+	}
+}

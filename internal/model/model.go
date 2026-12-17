@@ -6,8 +6,8 @@ import "time"
 const (
 	AppName      = "HomeLink"
 	AppNameCN    = "家链"
-	Version      = "v12"
-	VersionLabel = "v12"
+	Version      = "v13"
+	VersionLabel = "v13"
 	WindowTitle  = "家链 HomeLink " + Version
 	MutexName    = `Local\HomeLink-Panel`
 	TunDevice    = "HomeLink"

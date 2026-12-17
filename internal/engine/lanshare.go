@@ -23,11 +23,17 @@ func (a *App) lanShareOn() bool {
 	return a.lanShare
 }
 
-// setLanShare 保存开关并立即生效：桌面热重载内核配置，
-// 安卓按连接状态起停监听。返回给面板看的说明。
+// setLanShare 保存开关并立即生效。安卓按连接状态起停监听；
+// 桌面切换共享必须重建内核：Mihomo 热重载不重绑 mixed 监听，
+// allow-lan/bind-address 改了也不生效（真机实测连接中打开共享，
+// 局域网设备连不上，关开连接才通）。重建走 ensureKernelForce，
+// 它保留已选端点/家宽选择并在已连接时重新接管，连接状态不丢，
+// 只是切换瞬间短暂中断。返回给面板看的说明。
 func (a *App) setLanShare(on bool) string {
 	a.mu.Lock()
 	a.lanShare = on
+	cfgLan := a.cfgLanShare
+	homeCC := a.cfgHomeCC
 	a.mu.Unlock()
 	if on {
 		a.writeTextFile("lanshare.txt", "1")
@@ -44,18 +50,39 @@ func (a *App) setLanShare(on bool) string {
 		}
 		return "代理共享已关闭"
 	}
-	if a.kernel.Running() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := a.reloadConfig(ctx)
-		cancel()
-		if err != nil {
-			return "代理共享设置已保存，热重载失败（" + err.Error() + "），重新连接后生效"
+	if !a.kernel.Running() || cfgLan == on {
+		// 内核没跑时下次连接建配置即带上；配置已是目标状态不用重建。
+		if on {
+			return "代理共享已打开。Windows 第一次可能弹防火墙「允许访问」，请点允许；只在自己家 Wi-Fi 用"
 		}
+		return "代理共享已关闭"
+	}
+	if !a.opMu.TryLock() {
+		// 正在连接/切换中，不与连接流程抢内核；设置已保存，
+		// 本轮连接建配置时会带上（ensureKernel 查 cfgLanShare 不一致会重建）。
+		return "代理共享设置已保存，正在连接中，连接完成后生效；若没生效请重新连接一次"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	err := a.ensureKernelForce(ctx, 0, homeCC, "", true)
+	cancel()
+	a.opMu.Unlock()
+	if err != nil {
+		if a.log != nil {
+			a.log.Logf("切换代理共享重建内核失败：%v", err)
+		}
+		return "代理共享设置已保存，但立即生效失败（" + err.Error() + "），请重新连接一次后生效"
 	}
 	if on {
-		return "代理共享已打开。Windows 第一次可能弹防火墙「允许访问」，请点允许；只在自己家 Wi-Fi 用"
+		return "代理共享已打开并生效。Windows 第一次可能弹防火墙「允许访问」，请点允许；只在自己家 Wi-Fi 用"
 	}
-	return "代理共享已关闭"
+	return "代理共享已关闭并生效"
+}
+
+// lanShareDesktopActive 桌面共享是否真在监听：开关、当前内核配置
+// （cfgLanShare 只在建配置时更新，代表监听实际状态）、连接与登录
+// 都满足才算 active，避免热重载假生效时误报共享中。纯逻辑，可测。
+func lanShareDesktopActive(on, cfgOn, connected, running, authOK bool) bool {
+	return on && cfgOn && connected && running && authOK
 }
 
 // syncLanShareServer 安卓：开关开 + 已连接 + 登录放行才监听，
@@ -157,11 +184,14 @@ func (a *App) lanShareStatus() map[string]any {
 	note := a.lanNote
 	a.lanMu.Unlock()
 
+	a.mu.Lock()
+	cfgOn := a.cfgLanShare
+	a.mu.Unlock()
 	active := false
 	if a.android != nil {
 		active = serverActive
 	} else {
-		active = on && connected && a.kernel.Running() && a.authError() == nil
+		active = lanShareDesktopActive(on, cfgOn, connected, a.kernel.Running(), a.authError() == nil)
 	}
 	addr := ""
 	if on {
@@ -175,6 +205,10 @@ func (a *App) lanShareStatus() map[string]any {
 			note = "已打开，连接成功后开始共享"
 		case addr == "":
 			note = "没找到局域网地址，请确认已连上 Wi-Fi"
+		case a.android == nil && !cfgOn:
+			// 开关开了但当前内核监听还没带上共享（切换时重建失败/连接中），
+			// 如实提示，不要假装共享中。
+			note = "已打开但还没生效，请重新连接一次后共享"
 		case active:
 			note = "共享中：同一 Wi-Fi 的设备填这个地址走家链。只在自己家 Wi-Fi 打开，公共 Wi-Fi 不要开"
 		default:

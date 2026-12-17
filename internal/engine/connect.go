@@ -179,9 +179,8 @@ func (a *App) reloadConfig(ctx context.Context) error {
 	if err := ctrl.Reload(ctx, path); err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.cfgLanShare = in.LanShare
-	a.mu.Unlock()
+	// 注意：不更新 cfgLanShare。热重载不重绑 mixed 监听，
+	// allow-lan 变化不算生效；cfgLanShare 只在 ensureKernel 建配置时更新。
 	if warpEp != "" {
 		_ = ctrl.Select(ctx, kernel.GroupWarp, warpEp)
 		_ = ctrl.Select(ctx, kernel.GroupFront, warpEp)
