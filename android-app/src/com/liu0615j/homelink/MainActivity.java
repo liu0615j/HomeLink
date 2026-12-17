@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.WHITE);
         // v19：内容铺满窗口（不进状态栏/导航栏底下），上下系统栏白底黑字，
         // 不再出现大黑边。清单 targetSdk 34 是铺满长屏的前提。
+        try {
         getWindow().addFlags(android.view.WindowManager.LayoutParams
                 .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         getWindow().clearFlags(android.view.WindowManager.LayoutParams
@@ -104,12 +105,17 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
+        } catch (Exception ignored) {
+            // 系统栏外观设置失败不影响使用，绝不因它闪退。
+        }
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            try {
+                requestPermissions(
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            } catch (Exception ignored) { }
         }
         handleOAuthIntent(getIntent());
         startFlow();
@@ -583,7 +589,11 @@ public class MainActivity extends Activity {
         if (requestCode != REQ_VPN) return;
         vpnPromptShowing = false;
         if (resultCode == RESULT_OK) {
-            startService(new Intent(this, LinkVpnService.class));
+            try {
+                startService(new Intent(this, LinkVpnService.class));
+            } catch (Exception e) {
+                sendVpnDenied();
+            }
         } else {
             Toast.makeText(this, "没有 VPN 授权就只能用本地代理端口", Toast.LENGTH_LONG).show();
             sendVpnDenied();

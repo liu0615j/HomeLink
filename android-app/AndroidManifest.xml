@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.liu0615j.homelink"
-    android:versionCode="21"
-    android:versionName="1.0.20">
+    android:versionCode="22"
+    android:versionName="1.0.21">
 
-    <!-- 必须声明：漏写会被系统当极老应用，按旧屏幕比例上下留大黑边 -->
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <!-- 必须声明：漏写会被系统当极老应用，按旧屏幕比例上下留大黑边。
+         targetSdk 取 28 而非 34：v19 直跳 34 真机闪退（29+ 禁止执行
+         可写目录文件、31+ 后台启动/导出、34 前台服务类型强校验等
+         一次全开，与本应用 Go 子进程+FGS 架构冲突）；28 保留
+         uses-sdk+max_aspect 铺满长屏修黑边，又避开上述限制。 -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
 
     <!-- 联网：拉节点、端点与注册账户 -->
     <uses-permission android:name="android.permission.INTERNET" />
