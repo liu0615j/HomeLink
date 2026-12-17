@@ -303,6 +303,23 @@ body{min-height:0}
   .page.on{grid-template-columns:1fr 1fr 1fr}
   #page-home.on{grid-template-columns:1fr 1fr}
 }
+
+/* v16：真机照片修复。长 IPv6 端点完整换行显示不溢出；
+   底栏四项等宽居中，选中胶囊收窄，不再占满整格。 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.hero .cur{font-size:clamp(17px,5vw,22px);line-height:1.35;
+  overflow-wrap:anywhere;word-break:break-all}
+.hero .curSub,.note,.subtitle,.card p,.swdesc,.acct .meta,.listrow{overflow-wrap:anywhere}
+.stat .v{overflow-wrap:anywhere;word-break:break-all}
+.sidenav{justify-content:center;gap:8px}
+.navbtn{flex:1 1 0;max-width:84px;margin:0 auto;padding:6px 2px;line-height:1.25}
+.navbtn svg{width:20px;height:20px;flex-basis:20px}
+@media (max-width:720px){
+  .sidenav{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+}
+@media (min-width:1000px){
+  .navbtn{flex:0 1 132px;max-width:132px;margin:0}
+}
 </style>
 </head>
 <body>

@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v15 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v16 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v15（安卓 versionCode 17 / versionName 1.0.16；iOS 1.0.16 (17)）。
+  当前版本 v16（安卓 versionCode 18 / versionName 1.0.17；iOS 1.0.17 (18)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与数据页记录里。
@@ -184,8 +184,14 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   参与滚动（替代 position:fixed，防安卓 WebView 跟跑）；
   底部标签六个改四个：首页 / 配置 / 数据 / 设置，前置、家宽、
   账号合并到配置页，记录与 BUG 报告在数据页，退出移到设置页。
-  v15 / 安卓 1.0.16 尚未真机验证；安卓断开恢复、Windows
-  连接中切换代理共享仍待真机测试。
+  v15 真机反馈（2026-12-17）：电脑/手机均已装 v15，电脑
+  内容左右铺满，手机连接变绿、WARP 接通、代理共享地址显示；
+  手机下滑底栏是否还跑未回报。照片暴露两处界面问题：手机
+  首页顶部 IPv6 端点地址字号过大、溢出右侧被截断，底栏
+  选中项黑椭圆过大。v16 修复这两处（长地址自动换行完整
+  显示、底栏四项等宽且选中胶囊收窄），尚未真机验证；
+  安卓断开恢复、安卓自动重连、Windows 连接中切换代理共享、
+  后台停用/恢复仍待真机测试。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，
