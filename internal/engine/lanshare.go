@@ -3,6 +3,10 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"homelink/internal/lanshare"
@@ -103,9 +107,33 @@ func (a *App) stopLanShareServer() {
 	}
 }
 
+// lanIPFileName 是安卓 Java 壳写入局域网 IP 的文件名（HL_DATA_DIR 下）。
+// 新版安卓限制普通进程用 netlink 枚举网卡，Go 子进程 net.Interfaces()
+// 拿不到 wlan0 地址，Java 壳用 ConnectivityManager 取到后写这个文件兜底。
+const lanIPFileName = "lan-ip.txt"
+
+// readLanIPFile 读 Java 壳写的局域网 IP 文件；内容必须是私有 IPv4
+// （非回环）才采用，文件缺失或内容非法返回空。
+func readLanIPFile(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(string(data)))
+	if err != nil || !addr.Is4() || addr.IsLoopback() || !lanshare.IsPrivateIP(addr) {
+		return ""
+	}
+	return addr.String()
+}
+
 // lanShareAddr 当前局域网地址（IP:端口），拿不到局域网 IP 返回空。
 func (a *App) lanShareAddr() string {
 	ip := lanshare.LocalIPv4()
+	if ip == "" {
+		// a.dir 是 HL_DATA_DIR/link，文件在 HL_DATA_DIR 下；
+		// Windows/iOS 没有这个文件，读不到即保持原行为。
+		ip = readLanIPFile(filepath.Join(filepath.Dir(a.dir), lanIPFileName))
+	}
 	if ip == "" {
 		return ""
 	}

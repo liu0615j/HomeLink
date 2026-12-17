@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.liu0615j.homelink"
-    android:versionCode="14"
-    android:versionName="1.0.13">
+    android:versionCode="15"
+    android:versionName="1.0.14">
 
     <!-- 联网：拉节点、端点与注册账户 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 读 Wi-Fi 局域网地址：代理共享显示共享地址（Go 子进程枚举网卡被系统限制） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 前台服务：面板看护与 VPN 隧道都要常驻通知 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

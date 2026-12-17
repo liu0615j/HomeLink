@@ -9,8 +9,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -19,6 +22,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URL;
 import java.text.SimpleDateFormat;
@@ -45,11 +49,15 @@ public class PanelService extends Service {
     private Thread keeperThread;
     private volatile boolean keeperRunning;
     private Process goProcess;
+    private ConnectivityManager.NetworkCallback lanIpCallback;
 
     @Override
     public void onCreate() {
         super.onCreate();
         createChannel(this);
+        // 先把局域网 IP 写好再拉 Go 子进程，面板一打开就能显示共享地址。
+        updateLanIpFile();
+        registerLanIpCallback();
     }
 
     @Override
@@ -73,6 +81,7 @@ public class PanelService extends Service {
     @Override
     public void onDestroy() {
         keeperRunning = false;
+        unregisterLanIpCallback();
         if (keeperThread != null) keeperThread.interrupt();
         stopVpnService();
         destroyGoProcess();
@@ -217,6 +226,7 @@ public class PanelService extends Service {
     }
 
     private void startGoProcess() {
+        updateLanIpFile();
         try {
             File nativeDir = new File(getApplicationInfo().nativeLibraryDir);
             File binary = new File(nativeDir, "libhomelink.so");
@@ -263,6 +273,131 @@ public class PanelService extends Service {
                 try { reader.close(); } catch (Exception ignored) { }
             }
         }
+    }
+
+    /**
+     * 局域网 IP 兜底：新版安卓限制普通进程用 netlink 枚举网卡，
+     * Go 子进程 net.Interfaces() 拿不到 wlan0 地址，代理共享地址
+     * 就显示不出来。Java 壳用 ConnectivityManager 取 Wi-Fi/以太网
+     * 的私有 IPv4 写进 filesDir/lan-ip.txt（即 HL_DATA_DIR 下），
+     * Go 侧读文件兜底。IP 只用于本机面板显示，不进日志、不外传。
+     */
+    private void registerLanIpCallback() {
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            lanIpCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { updateLanIpFile(); }
+                @Override public void onLost(Network network) { updateLanIpFile(); }
+                @Override public void onLinkPropertiesChanged(
+                        Network network, LinkProperties props) { updateLanIpFile(); }
+                @Override public void onCapabilitiesChanged(
+                        Network network, NetworkCapabilities caps) { updateLanIpFile(); }
+            };
+            NetworkRequest request = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    .build();
+            cm.registerNetworkCallback(request, lanIpCallback);
+        } catch (Exception ignored) {
+            lanIpCallback = null;
+        }
+    }
+
+    private void unregisterLanIpCallback() {
+        if (lanIpCallback == null) return;
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) cm.unregisterNetworkCallback(lanIpCallback);
+        } catch (Exception ignored) {
+        }
+        lanIpCallback = null;
+    }
+
+    private synchronized void updateLanIpFile() {
+        File file = new File(getFilesDir(), "lan-ip.txt");
+        String ip = currentLanIPv4();
+        try {
+            if (ip == null) {
+                // 拿不到就删文件，Go 侧回到「没找到局域网地址」提示，
+                // 不能留着旧 IP 误导用户填错地址。
+                if (file.exists()) file.delete();
+                return;
+            }
+            File tmp = new File(getFilesDir(), "lan-ip.txt.tmp");
+            FileWriter writer = new FileWriter(tmp, false);
+            try {
+                writer.write(ip);
+                writer.write('\n');
+            } finally {
+                writer.close();
+            }
+            if (!tmp.renameTo(file)) {
+                // 个别文件系统 rename 覆盖失败时退回直写。
+                FileWriter direct = new FileWriter(file, false);
+                try {
+                    direct.write(ip);
+                    direct.write('\n');
+                } finally {
+                    direct.close();
+                }
+                tmp.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 当前 Wi-Fi（优先）/以太网的私有 IPv4；排除 VPN 与回环，拿不到返回 null。 */
+    private String currentLanIPv4() {
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return null;
+            String best = null;
+            int bestScore = 0;
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null
+                        || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    continue;
+                }
+                int score;
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    score = 2;
+                } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                    score = 1;
+                } else {
+                    continue;
+                }
+                if (score <= bestScore) continue;
+                LinkProperties props = cm.getLinkProperties(network);
+                if (props == null) continue;
+                for (LinkAddress link : props.getLinkAddresses()) {
+                    InetAddress addr = link.getAddress();
+                    if (addr instanceof Inet4Address && isPrivateIPv4(addr)) {
+                        best = addr.getHostAddress();
+                        bestScore = score;
+                        break;
+                    }
+                }
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean isPrivateIPv4(InetAddress addr) {
+        if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()) return false;
+        byte[] b = addr.getAddress();
+        if (b.length != 4) return false;
+        int a = b[0] & 0xff;
+        int c = b[1] & 0xff;
+        return a == 10
+                || (a == 172 && c >= 16 && c <= 31)
+                || (a == 192 && c == 168);
     }
 
     /** 读当前活动网络的系统 DNS，逗号分隔；读不到返回 null，Go 侧用公共 DNS 兜底。 */
