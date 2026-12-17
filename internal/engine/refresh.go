@@ -296,6 +296,9 @@ func (a *App) refreshEndpointsAndroid(ctx context.Context, eps []model.Endpoint,
 	a.mu.Lock()
 	a.manualEndpoint = best
 	a.mu.Unlock()
+	// 测速最快也落盘为 last-good：App 重启后 manualEndpoint
+	// 会丢，自动连接仍能优先试这个端点。
+	warp.SaveLastGood(a.dir, best, bestDelay)
 	if warpOn && best != current && (curDelay == 0 || bestDelay < curDelay) {
 		go func() {
 			if homeOn {

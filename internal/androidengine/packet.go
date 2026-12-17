@@ -219,27 +219,80 @@ func rewriteIPv4Addr(pkt []byte, src, dst *netip.Addr) []byte {
 	return out
 }
 
-// sortEndpoints 候选排序：手动指定最前，其余 IPv4 在前、IPv6 最后（稳定）。
-func sortEndpoints(eps []model.Endpoint, manualName string) []model.Endpoint {
-	out := append([]model.Endpoint(nil), eps...)
-	// 稳定分区：manual > v4 > v6
-	rank := func(e model.Endpoint) int {
-		if manualName != "" && (manualName == e.Addr() ||
-			manualName == model.EndpointName(e, "H3") ||
-			manualName == model.EndpointName(e, "H2")) {
-			return 0
+// endpointMatches 端点名是否指向该端点（裸地址或带 H3/H2 的全名）。
+func endpointMatches(e model.Endpoint, name string) bool {
+	return name != "" && (name == e.Addr() ||
+		name == model.EndpointName(e, "H3") ||
+		name == model.EndpointName(e, "H2"))
+}
+
+// sortEndpoints 候选排序：手动指定最前，上次成功/测速最快
+// （last-good）其次，其余 IPv4 与 IPv6 交错（各族内稳定）。
+// 旧版把 IPv6 全排最后，尝试次数截断后永远轮不到能通的 IPv6
+// 端点（2026-12-17 安卓真机：IPv4 全超时、IPv6 测速 1004ms
+// 却连不上，手动指定后才通）。
+func sortEndpoints(eps []model.Endpoint, manualName, lastGoodName string) []model.Endpoint {
+	var head, v4, v6 []model.Endpoint
+	used := make([]bool, len(eps))
+	for _, name := range []string{manualName, lastGoodName} {
+		for i, e := range eps {
+			if !used[i] && endpointMatches(e, name) {
+				head = append(head, e)
+				used[i] = true
+				break
+			}
+		}
+	}
+	for i, e := range eps {
+		if used[i] {
+			continue
 		}
 		if ip, err := netip.ParseAddr(e.Host); err == nil && ip.Is6() {
-			return 2
+			v6 = append(v6, e)
+		} else {
+			v4 = append(v4, e)
 		}
-		return 1
 	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && rank(out[j]) < rank(out[j-1]); j-- {
-			out[j], out[j-1] = out[j-1], out[j]
+	out := head
+	for len(v4) > 0 || len(v6) > 0 {
+		if len(v4) > 0 {
+			out = append(out, v4[0])
+			v4 = v4[1:]
+		}
+		if len(v6) > 0 {
+			out = append(out, v6[0])
+			v6 = v6[1:]
 		}
 	}
 	return out
+}
+
+// warpAttempt 一次端点尝试（端点 + 协议）。
+type warpAttempt struct {
+	ep    model.Endpoint
+	proto string
+}
+
+// maxWarpAttempts 尝试上限：16 次覆盖排序后前 8 个端点
+// （旧版 8 次只覆盖前 4 个）；配合每次 5s 超时，最坏约 80s，
+// 在 90s 连接预算内。
+const maxWarpAttempts = 16
+
+// planWarpAttempts 生成尝试队列：逐端点 H3/H2 交错，UDP 被封时
+// 也能很快轮到 TCP 的 H2；候选已按 sortEndpoints 交错 v4/v6，
+// 队列前段就同时覆盖两族。
+func planWarpAttempts(candidates []model.Endpoint) []warpAttempt {
+	var attempts []warpAttempt
+	for _, e := range candidates {
+		attempts = append(attempts, warpAttempt{e, "H3"}, warpAttempt{e, "H2"})
+		if len(attempts) >= maxWarpAttempts {
+			break
+		}
+	}
+	if len(attempts) > maxWarpAttempts {
+		attempts = attempts[:maxWarpAttempts]
+	}
+	return attempts
 }
 
 // sortHomeCandidates 住宅候选排序：pinned 时首条固定在前，

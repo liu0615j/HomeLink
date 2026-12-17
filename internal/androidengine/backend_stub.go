@@ -30,7 +30,7 @@ func NewWithPacketDevice(dataDir string, logf func(string), dev PacketDevice) *B
 
 var errNotAndroid = errors.New("移动引擎仅在 Android/iOS 上可用")
 
-func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, manualName string, progress func(pct int, phase string)) (string, int, string, error) {
+func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, manualName, lastGoodName string, progress func(pct int, phase string)) (string, int, string, error) {
 	return "", 0, "", errNotAndroid
 }
 

@@ -207,7 +207,8 @@ func (c *core) startWarp(ctx context.Context, gen uint64) error {
 	c.backend, c.device = backend, device
 	c.mu.Unlock()
 
-	name, delay, _, err := backend.StartWarp(ctx, entry.Account, pool.Endpoints, "",
+	lastGood, _ := warp.LoadLastGood(dir)
+	name, delay, _, err := backend.StartWarp(ctx, entry.Account, pool.Endpoints, "", lastGood,
 		func(pct int, phase string) { c.setProgress(pct, phase) })
 	if err != nil {
 		return err

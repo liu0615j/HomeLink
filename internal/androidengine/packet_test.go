@@ -107,9 +107,48 @@ func TestSortingAndGate(t *testing.T) {
 		{Host: "162.159.1.1", Port: 443, Label: "优选"},
 		{Host: "162.159.2.2", Port: 443, Label: "手动"},
 	}
-	sorted := sortEndpoints(eps, "162.159.2.2:443")
+	sorted := sortEndpoints(eps, "162.159.2.2:443", "")
 	if sorted[0].Host != "162.159.2.2" || sorted[2].Host != "2606:4700::1" {
 		t.Errorf("端点排序异常: %+v", sorted)
+	}
+	// 手动 > last-good > 其余 v4/v6 交错：IPv6 不能被埋到队尾。
+	mixed := []model.Endpoint{
+		{Host: "47.236.6.10", Port: 8883, Label: "投稿中继"},
+		{Host: "188.114.96.1", Port: 443, Label: "优选快照"},
+		{Host: "162.159.1.1", Port: 443, Label: "优选"},
+		{Host: "162.159.2.2", Port: 443, Label: "优选"},
+		{Host: "2a01:4f8:c2c:123f::1", Port: 443, Label: "IPv6"},
+		{Host: "2606:4700::1", Port: 443, Label: "IPv6"},
+	}
+	got := sortEndpoints(mixed, "", model.EndpointName(mixed[4], "H3"))
+	if got[0].Host != "2a01:4f8:c2c:123f::1" {
+		t.Errorf("last-good 应排最前: %+v", got)
+	}
+	got = sortEndpoints(mixed, "188.114.96.1:443", model.EndpointName(mixed[4], "H3"))
+	if got[0].Host != "188.114.96.1" || got[1].Host != "2a01:4f8:c2c:123f::1" {
+		t.Errorf("手动应先于 last-good: %+v", got)
+	}
+	got = sortEndpoints(mixed, "", "")
+	// 交错后前 4 个里必须有 IPv6，且尝试队列前段覆盖到它。
+	attempts := planWarpAttempts(got)
+	foundV6 := false
+	for _, at := range attempts[:8] {
+		if at.ep.Host == "2a01:4f8:c2c:123f::1" {
+			foundV6 = true
+		}
+	}
+	if !foundV6 {
+		t.Errorf("尝试队列前 8 次应覆盖 IPv6 端点: %+v", attempts)
+	}
+	// 尝试上限 16 次、覆盖前 8 个候选，H3/H2 交错。
+	many := make([]model.Endpoint, 20)
+	for i := range many {
+		many[i] = model.Endpoint{Host: "162.159.1.1", Port: 443 + i, Label: "优选"}
+	}
+	attempts = planWarpAttempts(many)
+	if len(attempts) != maxWarpAttempts || attempts[0].proto != "H3" || attempts[1].proto != "H2" ||
+		attempts[len(attempts)-1].ep.Port != 443+7 {
+		t.Errorf("尝试队列上限/交错异常: %+v", attempts)
 	}
 	nodes := []model.Node{
 		{IP: "1.1.1.1", Proto: "udp", Config: "x"},

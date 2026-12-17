@@ -1114,7 +1114,8 @@ func (a *App) startWarpAndroid(ctx context.Context, gen uint64) error {
 	if len(pool.Endpoints) == 0 {
 		return errors.New("端点池为空，请检查网络后重试")
 	}
-	name, delay, proto, err := a.android.StartWarp(ctx, acctEntry.Account, pool.Endpoints, manual,
+	lastGood, _ := warp.LoadLastGood(a.dir)
+	name, delay, proto, err := a.android.StartWarp(ctx, acctEntry.Account, pool.Endpoints, manual, lastGood,
 		func(pct int, phase string) { a.setWarpProgress(gen, pct, phase) })
 	if err != nil {
 		return err

@@ -149,9 +149,10 @@ func (b *Backend) currentWarp() *warpEngine {
 	return b.warp
 }
 
-// StartWarp 建立连接①：候选端点先 H3 后 H2、共 8 次×8s 尝试，
+// StartWarp 建立连接①：候选按手动 > last-good > v4/v6 交错排序，
+// 逐端点 H3/H2 交错、最多 16 次×5s 尝试（见 planWarpAttempts），
 // 隧道通后再请求 TUN fd（避免流量黑洞窗口），随后启动双向泵。
-func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, manualName string, progress func(pct int, phase string)) (string, int, string, error) {
+func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []model.Endpoint, manualName, lastGoodName string, progress func(pct int, phase string)) (string, int, string, error) {
 	report := func(pct int, phase string) {
 		if progress != nil {
 			progress(pct, phase)
@@ -167,23 +168,11 @@ func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []m
 	if err != nil || !acctV4.Is4() {
 		return "", 0, "", fmt.Errorf("WARP 账户 IPv4 地址无效: %q", acct.V4)
 	}
-	candidates := sortEndpoints(eps, manualName)
+	candidates := sortEndpoints(eps, manualName, lastGoodName)
 	if len(candidates) == 0 {
 		return "", 0, "", errors.New("没有可用的 WARP 端点")
 	}
-	type attempt struct {
-		ep    model.Endpoint
-		proto string
-	}
-	var attempts []attempt
-	// H3/H2 交错尝试：UDP 被封时也能很快轮到 TCP 的 H2，
-	// 不能先把全部 H3 排完再截断（那样 H2 永远轮不到）。
-	for _, e := range candidates {
-		attempts = append(attempts, attempt{e, "H3"}, attempt{e, "H2"})
-	}
-	if len(attempts) > 8 {
-		attempts = attempts[:8]
-	}
+	attempts := planWarpAttempts(candidates)
 
 	report(10, "连接 WARP 端点…")
 	var lastErr error
@@ -198,7 +187,7 @@ func (b *Backend) StartWarp(ctx context.Context, acct model.WarpAccount, eps []m
 			lastErr = err
 			continue
 		}
-		attemptCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		attemptCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		start := time.Now()
 		cleanup, ipConn, resp, err := connectTunnel(attemptCtx, tlsCfg, endpoint, at.proto == "H2")
 		cancel()
