@@ -183,15 +183,19 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0;color:#111111}
   .btn{padding:11px 16px}
 }
 
-/* 小火箭式内部结构：白底列表、顶部标题、底部标签栏、右侧连接开关 */
-.mobilebar{display:flex;align-items:center;gap:9px;width:min(760px,100%);margin:0 auto;padding:14px 16px 10px;
-  position:sticky;top:0;z-index:35;background:rgba(255,255,255,.96);border-bottom:1px solid #e5e5e7;color:#111111;backdrop-filter:blur(12px)}
+/* 小火箭式内部结构：白底列表、顶部标题、底部标签栏、右侧连接开关。
+   桌面宽屏铺开到 1180px，不再锁在中间窄栏；顶栏与底栏整幅宽、
+   纯色背景（毛玻璃 backdrop-filter 会让安卓 WebView 固定栏下滑跟跑/滞后）。 */
+.mobilebar{display:flex;align-items:center;gap:9px;width:100%;margin:0;
+  padding:14px max(16px,calc((100% - 1180px)/2 + 16px)) 10px;
+  position:sticky;top:0;z-index:35;background:#ffffff;border-bottom:1px solid #e5e5e7;color:#111111}
 .mobilebar img{width:30px;height:30px;border-radius:7px;filter:grayscale(1) contrast(1.15)}
 .mobilebar .nm{font-weight:800;font-size:18px}
 .mobilebar .tag{margin-left:auto;background:#f2f2f7;color:#555555}
-.sidenav{position:fixed;left:50%;right:auto;bottom:0;top:auto;transform:translateX(-50%);width:min(760px,100%);min-height:64px;
-  padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #d9d9de;border-bottom:0;
-  background:rgba(255,255,255,.97);z-index:40;gap:2px;backdrop-filter:blur(14px)}
+.sidenav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;min-height:64px;
+  padding:6px max(6px,calc((100% - 1180px)/2 + 6px)) calc(6px + env(safe-area-inset-bottom));
+  border-top:1px solid #d9d9de;border-bottom:0;background:#ffffff;z-index:40;gap:2px;
+  transform:translateZ(0);will-change:transform}
 .brand,.navspacer{display:none}
 .navbtn{flex:1;flex-direction:column;gap:2px;padding:6px 2px;font-size:11.5px;text-align:center;align-items:center;
   border:0;border-radius:8px;background:transparent;color:#8e8e93}
@@ -200,7 +204,7 @@ details.fold>summary{cursor:pointer;font-weight:700;padding:2px 0;color:#111111}
 .navbtn.on{background:transparent;color:#007aff;font-weight:700}
 .exitbtn{flex:1;border:0;background:transparent;color:#8e8e93;padding:6px 2px;font-size:11.5px;border-radius:8px}
 .exitbtn:hover{background:transparent;color:#c62828}
-.main{max-width:760px;padding:18px 16px 104px}
+.main{max-width:1180px;padding:18px 16px 104px}
 h1{font-size:28px;font-weight:800}
 .subtitle{color:#8e8e93;margin-bottom:14px}
 .card{border:1px solid #e5e5e7;border-top:1px solid #e5e5e7;border-radius:12px;padding:16px;margin-bottom:14px}
@@ -255,6 +259,12 @@ details.fold{background:#ffffff;border-color:#e5e5e7;border-radius:12px}
   .sidenav{width:100%}
   .main{padding:16px 14px 104px}
   .bigcircle{min-height:74px;padding:14px 88px 14px 16px}
+}
+/* 桌面宽屏：卡片双栏排布用满宽度，标题占整行；单卡页面仍整宽 */
+@media (min-width:1000px){
+  .page.on{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
+  .page.on>h1,.page.on>.subtitle{grid-column:1/-1}
+  #page-warp.on>.card,#page-resi.on>.card,#page-acct.on>.card,#page-log.on>.card{grid-column:1/-1}
 }
 </style>
 </head>

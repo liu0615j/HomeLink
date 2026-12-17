@@ -34,7 +34,8 @@ func (a *App) guardTickLocked() {
 		return
 	}
 	if a.android != nil {
-		return // 安卓链中断由引擎自身回纯 WARP
+		a.androidGuardTickLocked()
+		return
 	}
 	a.mu.Lock()
 	warpOn, homeOn := a.warpOn, a.homeOn
@@ -117,6 +118,118 @@ func (a *App) guardTickLocked() {
 			a.retestFaster(ctx)
 		}
 	}
+}
+
+// 安卓自动重连上限与间隔：隧道断了先自己重连，限次防 VPN 权限被
+// 系统收回等情形下反复弹授权；连不上就如实断开，不许开关假绿。
+const (
+	androidRecoverMaxTries = 3
+	androidRecoverMinGap   = 30 * time.Second
+)
+
+// androidGuardTickLocked 安卓守护：状态说连着、引擎却已自拆
+// （隧道泵出错时 onPumpError 只拆引擎、不通知 App）时自动重连，
+// 家宽开着则连带恢复；重连期间用户手动断开（代号变化）不许复活。
+// 调用方 guardLoop 已持 opMu，与用户连接操作串行。
+func (a *App) androidGuardTickLocked() {
+	a.mu.Lock()
+	warpOn, homeOn := a.warpOn, a.homeOn
+	starting := a.warpStarting || a.homeStarting
+	homeCC, homePinned := a.homeCC, a.homePinned
+	tries, lastTry := a.androidRecoverTries, a.androidRecoverAt
+	a.mu.Unlock()
+	if starting || !warpOn {
+		return
+	}
+	if a.android.Active() {
+		if tries != 0 {
+			a.mu.Lock()
+			a.androidRecoverTries = 0
+			a.mu.Unlock()
+		}
+		return
+	}
+	if tries >= androidRecoverMaxTries {
+		a.androidRecoverGiveUp(nil)
+		return
+	}
+	if !lastTry.IsZero() && time.Since(lastTry) < androidRecoverMinGap {
+		return
+	}
+	a.mu.Lock()
+	a.androidRecoverTries++
+	a.androidRecoverAt = time.Now()
+	gen := a.opGen
+	a.mu.Unlock()
+	a.log.Logf("守护发现安卓隧道已断但状态为已连接，正在自动重连（第 %d/%d 次）", tries+1, androidRecoverMaxTries)
+	a.setWarpProgress(0, 42, "链路中断，正在自动重连…")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	recoverFn := a.androidRecoverFn
+	var err error
+	if recoverFn != nil {
+		err = recoverFn(ctx)
+	} else {
+		err = a.startWarpAndroid(ctx, 0)
+	}
+
+	a.mu.Lock()
+	stopped := a.opGen != gen || !a.warpOn
+	a.mu.Unlock()
+	if stopped {
+		// 重连途中用户已手动断开：拆掉刚拉起的隧道，状态保持断开。
+		a.android.StopWarp()
+		a.mu.Lock()
+		if !a.warpStarting {
+			a.warpOn, a.homeOn = false, false
+			a.warpPct, a.homePct = 0, 0
+			a.warpPhase, a.homePhase = "", ""
+		}
+		a.mu.Unlock()
+		return
+	}
+	if err != nil {
+		a.log.Logf("安卓自动重连失败（第 %d/%d 次）: %v", tries+1, androidRecoverMaxTries, err)
+		if tries+1 >= androidRecoverMaxTries {
+			a.androidRecoverGiveUp(err)
+		} else {
+			a.setWarpProgress(0, 42, "链路中断，自动重连没成功，稍后再试…")
+		}
+		return
+	}
+	a.log.Logf("安卓自动重连成功")
+	if homeOn {
+		op := connectOp{kind: "home", cc: homeCC, pinned: homePinned}
+		if herr := a.startHomeAndroid(ctx, 0, op, homeCC); herr != nil {
+			a.mu.Lock()
+			a.homeOn = false
+			a.homePct = 0
+			a.homePhase = "已断开"
+			a.homeExitIP = ""
+			a.lastError = "自动重连后家宽没恢复，已回纯 WARP 出口，可手动重新开启家宽"
+			a.mu.Unlock()
+			a.log.Logf("自动重连后家宽恢复失败，已回纯 WARP: %v", herr)
+			a.syncLanShareServer()
+		}
+	}
+}
+
+// androidRecoverGiveUp 自动重连限次用尽：如实断开，开关不再假绿，
+// 手机恢复直连，用户可手动重新开启。
+func (a *App) androidRecoverGiveUp(err error) {
+	a.android.StopWarp()
+	a.mu.Lock()
+	a.warpOn, a.homeOn = false, false
+	a.warpPct, a.homePct = 0, 0
+	a.warpPhase, a.homePhase = "已断开", "已断开"
+	a.warpExitIP, a.homeExitIP = "", ""
+	a.warpError = "链路中断，自动重连没成功，已断开，请手动重新开启连接"
+	if err != nil {
+		a.warpError += "（" + err.Error() + "）"
+	}
+	a.mu.Unlock()
+	a.syncLanShareServer()
 }
 
 func (a *App) refreshWarpDelay() {

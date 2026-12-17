@@ -156,6 +156,13 @@ type App struct {
 
 	// warpRestoreFn 测试接缝：非空时替代 restoreWarpExit 的真实恢复动作。
 	warpRestoreFn func() bool
+
+	// 安卓自动重连（guardLoop 用）：隧道泵出错后引擎自拆，但 warpOn
+	// 仍为真，守护据此限次重连；连上并被守护确认存活后清零。
+	androidRecoverTries int
+	androidRecoverAt    time.Time
+	// androidRecoverFn 测试接缝：非空时替代 startWarpAndroid。
+	androidRecoverFn func(ctx context.Context) error
 }
 
 type selfCheckState struct {

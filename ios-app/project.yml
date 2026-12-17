@@ -12,8 +12,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.14"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "1.0.15"
+    CURRENT_PROJECT_VERSION: "16"
     TARGETED_DEVICE_FAMILY: "1"
     # 签名：付费 Apple Developer 账号开通后在 Xcode 里选 Team，
     # 或 CI 里用 Secrets 注入证书/描述文件（见 ../.github/workflows/ios.yml 注释）。

@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v13 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v14 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v13（安卓 versionCode 15 / versionName 1.0.14；iOS 1.0.14 (15)）。
+  当前版本 v14（安卓 versionCode 16 / versionName 1.0.15；iOS 1.0.15 (16)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与记录里。
@@ -173,6 +173,12 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   （v13 连接中切换共享的重建修复待装新版复测）；安卓 1.0.14
   谷歌登录、自动连接变绿、共享地址显示、电脑连手机共享上网
   已通过，安卓断开恢复待测。iOS 仍未签名、未装真机。
+  v14 修界面与安卓断线恢复：电脑宽屏内容铺开不再锁中间窄栏、
+  顶栏与底部导航整幅宽，底部导航改纯色固定（去掉毛玻璃，
+  防安卓 WebView 下滑跟跑）；安卓隧道断线自动重连（最多 3 次、
+  间隔 30 秒，家宽连带恢复，失败如实断开、手动断开不复活）。
+  v14 / 安卓 1.0.15 尚未真机验证；安卓断开恢复、Windows
+  连接中切换代理共享仍待真机测试。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
 - 第三方组件署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
   其中 Mihomo 是 GPL-3.0 的独立二进制进程，CI 拉取官方发布包内嵌/随包，
