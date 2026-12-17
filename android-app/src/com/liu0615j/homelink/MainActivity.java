@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private void handleOAuthIntent(Intent intent) {
         if (intent == null || intent.getData() == null) return;
         Uri data = intent.getData();
-        if (!"com.liu0615j.homelink".equals(data.getScheme())
+        if (!"com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si".equals(data.getScheme())
                 || !"/oauth2redirect".equals(data.getPath())) {
             return;
         }

@@ -116,9 +116,8 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-          HOMELINK_ANDROID_GOOGLE_CLIENT_ID: ${{ secrets.HOMELINK_ANDROID_GOOGLE_CLIENT_ID }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_PASS" ] && [ -n "$HOMELINK_ANDROID_GOOGLE_CLIENT_ID" ]; then
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_PASS" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -157,11 +156,10 @@ jobs:
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          HOMELINK_ANDROID_GOOGLE_CLIENT_ID: ${{ secrets.HOMELINK_ANDROID_GOOGLE_CLIENT_ID }}
         run: |
-          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEY_PASS HOMELINK_ANDROID_GOOGLE_CLIENT_ID; do
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEY_PASS; do
             if [ -z "${!v}" ]; then
-              echo "缺少 $v Secret，安卓固定签名/谷歌登录未配置，停止构建（不再用临时 debug 钥匙）"
+              echo "缺少 $v Secret，安卓固定签名未配置，停止构建（不再用临时 debug 钥匙）"
               exit 1
             fi
           done
@@ -172,7 +170,6 @@ jobs:
             echo "KEYSTORE_PASS=$ANDROID_KEYSTORE_PASS"
             echo "KEY_PASS=$ANDROID_KEY_PASS"
             echo "KEY_ALIAS=${ANDROID_KEY_ALIAS:-homelink}"
-            echo "ANDROID_GOOGLE_CLIENT_ID=$HOMELINK_ANDROID_GOOGLE_CLIENT_ID"
           } >> "$GITHUB_ENV"
 
       - name: 构建 APK

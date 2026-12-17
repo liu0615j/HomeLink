@@ -171,16 +171,22 @@ func TestAuthLoginUnconfiguredMessages(t *testing.T) {
 		!strings.Contains(err.Error(), "客户端密钥") {
 		t.Fatalf("Windows 缺 secret 应明确报错：%v", err)
 	}
-	// 安卓缺 client ID：明确报未配置。
+	// 安卓默认用内置 iOS 类型客户端 ID：已配置，授权 URL 带
+	// reversed client ID scheme 回跳（Android 类型客户端 +
+	// 自定义 scheme 被 Google 400 拒绝，真机实测后改此方案）。
 	a.android = androidengine.New(a.dir, nil)
 	a.authMgr = auth.NewManager(a.dir, auth.DefaultConfig(auth.PlatformAndroid))
 	_ = a.authMgr.Load()
-	if _, err := a.beginAuthLogin(); err == nil ||
-		!strings.Contains(err.Error(), "缺少 Google 客户端 ID") {
-		t.Fatalf("安卓未配置应明确报错：%v", err)
+	authURL, err := a.beginAuthLogin()
+	if err != nil {
+		t.Fatalf("安卓默认配置应能发起登录：%v", err)
 	}
-	if a.authState().Status != auth.StatusUnconfigured {
-		t.Fatalf("安卓状态应 unconfigured：%+v", a.authState())
+	if !strings.Contains(authURL, auth.IOSClientID) ||
+		!strings.Contains(authURL, "com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si") {
+		t.Fatalf("安卓授权 URL 应带 iOS 类型 client ID 与 reversed scheme 回跳：%s", authURL)
+	}
+	if a.authState().Status == auth.StatusUnconfigured {
+		t.Fatalf("安卓状态不应 unconfigured：%+v", a.authState())
 	}
 }
 

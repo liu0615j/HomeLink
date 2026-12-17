@@ -39,8 +39,8 @@ const (
 )
 
 // 默认配置。Windows 的 client secret 未取用，只留环境变量配置位
-// HL_GOOGLE_CLIENT_SECRET，不写任何假值；安卓客户端 ID 尚未创建，
-// 默认为空（未配置），等固定签名指纹确定后再填。
+// HL_GOOGLE_CLIENT_SECRET，不写任何假值。安卓与 iOS 共用同一个
+// iOS 类型客户端 ID（见 DefaultConfig 里安卓分支的说明）。
 const (
 	DefaultBackendURL         = "https://homelink-api-0615.pages.dev"
 	WindowsClientID           = "386396342342-mus2sd1ji41jfpmg6b8gqql3qof67jje.apps.googleusercontent.com"
@@ -101,7 +101,6 @@ type Config struct {
 
 // DefaultConfig 按平台返回默认配置，并应用环境变量覆盖：
 // HL_BACKEND_URL、HL_GOOGLE_CLIENT_ID、HL_GOOGLE_CLIENT_SECRET。
-// 安卓默认没有客户端 ID（未配置）；若 env 给了 ID 则视为已配置。
 func DefaultConfig(platform string) Config {
 	cfg := Config{
 		Platform:              NormalizePlatform(platform),
@@ -116,7 +115,12 @@ func DefaultConfig(platform string) Config {
 	case PlatformIOS:
 		cfg.GoogleClientID = IOSClientID
 	case PlatformAndroid:
-		cfg.GoogleClientID = AndroidClientID // 构建时注入；为空表示尚未创建
+		// 安卓不用 Android 类型 OAuth 客户端：真机实测（1.0.11）
+		// Google 对 Android 类型客户端 + 系统浏览器 + 自定义
+		// scheme 回跳直接返回 400 invalid_request。改用已有的
+		// iOS 类型客户端 + reversed client ID scheme 回跳
+		// （与 iosbridge 一致），后台 aud 白名单已包含该 ID。
+		cfg.GoogleClientID = IOSClientID
 	}
 	if cfg.Platform == PlatformWindows {
 		cfg.GoogleClientSecret = WindowsClientSecret // 构建时注入；为空表示尚未取用

@@ -29,13 +29,11 @@ func TestDefaultConfigPlatformsAndEnv(t *testing.T) {
 	if ios.GoogleClientID != IOSClientID || !ios.Configured() {
 		t.Fatalf("iOS 默认配置不对：%+v err=%v", ios, ios.ConfigError())
 	}
+	// 安卓与 iOS 共用 iOS 类型客户端 ID（Android 类型客户端 +
+	// 系统浏览器 + 自定义 scheme 被 Google 400 拒绝）。
 	android := DefaultConfig("android")
-	if android.GoogleClientID != "" || android.Configured() {
-		t.Fatalf("安卓应未配置：%+v", android)
-	}
-	if err := android.ConfigError(); err == nil ||
-		!strings.Contains(err.Error(), "安卓") || !strings.Contains(err.Error(), "还没配置好") {
-		t.Fatalf("安卓未配置文案不对：%v", err)
+	if android.GoogleClientID != IOSClientID || !android.Configured() {
+		t.Fatalf("安卓默认配置不对：%+v err=%v", android, android.ConfigError())
 	}
 	if DefaultConfig("plan9").Configured() {
 		t.Fatal("未知平台不应 configured")
@@ -62,28 +60,19 @@ func TestDefaultConfigPlatformsAndEnv(t *testing.T) {
 	}
 }
 
-func TestAndroidManagerUnconfigured(t *testing.T) {
+func TestAndroidManagerConfiguredByDefault(t *testing.T) {
 	t.Setenv("HL_GOOGLE_CLIENT_ID", "")
 	m := NewManager(t.TempDir(), DefaultConfig("android"))
-	if m.Configured() {
-		t.Fatal("安卓 Manager 应未配置")
+	if !m.Configured() {
+		t.Fatal("安卓 Manager 默认应已配置（内置 iOS 类型客户端 ID）")
 	}
 	st := m.State()
-	if st.Status != StatusUnconfigured || st.Allowed || !strings.Contains(st.Reason, "安卓") {
-		t.Fatalf("安卓状态应 unconfigured：%+v", st)
+	if st.Status == StatusUnconfigured || st.Allowed {
+		t.Fatalf("安卓未登录状态不对：%+v", st)
 	}
-	if _, err := m.AuthorizationURL("com.example:/oauth", "s", "n", "v"); err == nil {
-		t.Fatal("安卓未配置时授权 URL 应报错")
-	}
-	if _, err := m.LoginWithTokens(context.Background(), Tokens{IDToken: "x.y.z"}, "n"); err == nil ||
-		!strings.Contains(err.Error(), "安卓") {
-		t.Fatalf("安卓登录应明确报错：%v", err)
-	}
-	if _, err := m.Check(context.Background()); err == nil {
-		t.Fatal("安卓 Check 应报错")
-	}
-	if err := m.Allowed(); err == nil || !strings.Contains(err.Error(), "安卓") {
-		t.Fatalf("安卓 Allowed 应报未配置：%v", err)
+	u, err := m.AuthorizationURL("com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si:/oauth2redirect", "s", "n", "v")
+	if err != nil || !strings.Contains(u, IOSClientID) {
+		t.Fatalf("安卓授权 URL 不对：%s err=%v", u, err)
 	}
 }
 

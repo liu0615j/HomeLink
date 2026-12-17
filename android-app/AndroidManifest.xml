@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.liu0615j.homelink"
-    android:versionCode="12"
-    android:versionName="1.0.11">
+    android:versionCode="13"
+    android:versionName="1.0.12">
 
     <!-- 联网：拉节点、端点与注册账户 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -32,12 +32,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 谷歌登录回跳：com.liu0615j.homelink:/oauth2redirect?code=...&state=... -->
+            <!-- 谷歌登录回跳（reversed client ID scheme）：com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si:/oauth2redirect?code=...&state=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.liu0615j.homelink" android:path="/oauth2redirect" />
+                <data android:scheme="com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si" android:path="/oauth2redirect" />
             </intent-filter>
         </activity>
 

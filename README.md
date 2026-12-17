@@ -151,13 +151,14 @@ Windows job 拉官方 Mihomo compatible zip 内嵌、生成图标/版本资源�
 `HL_OFFLINE_CSV`（离线节点 CSV）、`HL_CACHE_DIR`、`HL_KERNEL_PATH`，以及 `TZ`。
 登录相关：`HL_BACKEND_URL`（后台地址覆盖）、`HL_GOOGLE_CLIENT_ID`、
 `HL_GOOGLE_CLIENT_SECRET`（Windows 桌面 OAuth，发布构建经 ldflags 注入，
-不要写进仓库；安卓 client ID 同理经 ldflags 注入
-`homelink/internal/auth.AndroidClientID`）。
+不要写进仓库；安卓与 iOS 共用内置的 iOS 类型客户端 ID + reversed
+client ID scheme 回跳——Android 类型客户端 + 系统浏览器 + 自定义
+scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案）。
 
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v12（安卓 versionCode 12 / versionName 1.0.11；iOS 1.0.11 (12)）。
+  当前版本 v12（安卓 versionCode 13 / versionName 1.0.12；iOS 1.0.11 (12)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与记录里。

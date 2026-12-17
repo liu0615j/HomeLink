@@ -26,7 +26,10 @@ const (
 	// 回跳有效期给足 15 分钟：用户可能要在系统浏览器里输密码、
 	// 做两步验证，5 分钟很容易超时导致回跳端口已关。
 	oauthPendingTTL = 15 * time.Minute
-	androidRedirect = "com.liu0615j.homelink:/oauth2redirect"
+	// 安卓回跳用 reversed client ID scheme（与 iosbridge 一致）：
+	// Android 类型客户端 + 自定义 scheme 被 Google 400 拒绝，
+	// 安卓改走 iOS 类型客户端，见 auth.DefaultConfig。
+	androidRedirect = "com.googleusercontent.apps.386396342342-l8j9ofa3l6oss9spvhom9p6glrj3l6si:/oauth2redirect"
 )
 
 type pendingOAuth struct {

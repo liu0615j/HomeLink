@@ -55,12 +55,8 @@ echo "-- [0] 交叉编译 Go 子进程 libhomelink.so"
 mkdir -p native build/lib/arm64-v8a
 (
   cd "$ROOT_DIR"
+  # 安卓谷歌登录用内置 iOS 类型客户端 ID，不再构建注入。
   LDFLAGS="-s -w"
-  if [ -n "${ANDROID_GOOGLE_CLIENT_ID:-}" ]; then
-    LDFLAGS="$LDFLAGS -X homelink/internal/auth.AndroidClientID=$ANDROID_GOOGLE_CLIENT_ID"
-  else
-    echo "警告：未设置 ANDROID_GOOGLE_CLIENT_ID，本包安卓谷歌登录不可用（仅限本地调试）"
-  fi
   CGO_ENABLED=0 GOOS=android GOARCH=arm64 "$GO" build \
     -modfile=android.mod -trimpath -tags timetzdata \
     -ldflags "$LDFLAGS" \
