@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v18 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v19 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v18（安卓 versionCode 20 / versionName 1.0.19；iOS 1.0.19 (20)）。
+  当前版本 v19（安卓 versionCode 21 / versionName 1.0.20；iOS 1.0.20 (21)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与数据页记录里。
@@ -197,7 +197,12 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   按钮只作等宽点按区。
   v17 真机反馈（2026-12-17 16:28）：底栏选中黑椭圆在真机上
   仍然很大。v18 彻底去掉选中态黑色填充，选中只黑字加粗、
-  图标变黑并加下方小圆点指示，未选中灰色；尚未真机验证。
+  图标变黑并加下方小圆点指示，未选中灰色。
+  v18 真机反馈（2026-12-17 16:44）：底栏小圆点正常、连接变绿、
+  顶部地址完整显示，但手机上下有大黑边、底栏没贴屏幕底部。
+  根因是安卓清单漏写 uses-sdk，系统把应用当极老版本按旧屏幕
+  比例留黑边。v19 补 minSdk 26 / targetSdk 34、允许长屏铺满，
+  状态栏与导航栏白底黑字，底栏贴底只留手势安全区；尚未真机验证。
   安卓断开恢复、安卓自动重连、Windows 连接中切换代理共享、
   后台停用/恢复仍待真机测试。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。

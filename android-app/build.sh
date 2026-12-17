@@ -72,6 +72,7 @@ mkdir -p build/gen build/classes build/dex
 "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
 "$BUILD_TOOLS/aapt2" link -o build/base.apk \
   -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
+  --min-sdk-version 26 --target-sdk-version 34 \
   --java build/gen build/res.zip
 
 # ---------- 第 2 步：Java 编译 ----------

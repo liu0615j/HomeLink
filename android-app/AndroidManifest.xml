@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.liu0615j.homelink"
-    android:versionCode="20"
-    android:versionName="1.0.19">
+    android:versionCode="21"
+    android:versionName="1.0.20">
+
+    <!-- 必须声明：漏写会被系统当极老应用，按旧屏幕比例上下留大黑边 -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <!-- 联网：拉节点、端点与注册账户 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -22,14 +25,20 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:extractNativeLibs="true"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:resizeableActivity="true">
+
+        <!-- 长屏手机铺满，不按 16:9 留黑边 -->
+        <meta-data android:name="android.max_aspect" android:value="2.5" />
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

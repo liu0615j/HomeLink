@@ -78,8 +78,27 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
+        // v19：内容铺满窗口（不进状态栏/导航栏底下），上下系统栏白底黑字，
+        // 不再出现大黑边。清单 targetSdk 34 是铺满长屏的前提。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams
+                .FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams
+                .FLAG_TRANSLUCENT_STATUS
+                | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
         getWindow().setStatusBarColor(Color.WHITE);
         getWindow().setNavigationBarColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(true);
+            android.view.WindowInsetsController c =
+                    getWindow().getInsetsController();
+            if (c != null) {
+                c.setSystemBarsAppearance(
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        }
         if (Build.VERSION.SDK_INT >= 23) {
             int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;

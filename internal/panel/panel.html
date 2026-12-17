@@ -354,6 +354,15 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (min-width:1000px){
   .navbtn.on::before{content:none;display:none}
 }
+
+/* v19：手机上下大黑边修复（面板侧）。外壳占满视口高度、底栏贴底，
+   只留手势条安全区且背景白色；顶栏留状态栏安全区。安卓壳 targetSdk
+   补齐后窗口铺满长屏，这里保证面板内部也不留黑/空白边。 */
+html,body{height:100%;background:#ffffff}
+.layout{height:100vh;height:100dvh;background:#ffffff}
+.mobilebar{padding-top:calc(14px + env(safe-area-inset-top));background:#ffffff}
+.sidenav{background:#ffffff;
+  padding-bottom:max(6px,env(safe-area-inset-bottom))}
 </style>
 </head>
 <body>
