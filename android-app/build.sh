@@ -72,7 +72,7 @@ mkdir -p build/gen build/classes build/dex
 "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
 "$BUILD_TOOLS/aapt2" link -o build/base.apk \
   -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
-  --min-sdk-version 26 --target-sdk-version 28 \
+  --min-sdk-version 21 --target-sdk-version 28 \
   --java build/gen build/res.zip
 
 # ---------- 第 2 步：Java 编译 ----------
@@ -84,7 +84,7 @@ javac -source 8 -target 8 -encoding UTF-8 \
 # ---------- 第 3 步：转 dex ----------
 echo "-- [3] d8 转 dex"
 find build/classes -name '*.class' > build/classes.txt
-"$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 26 \
+"$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 21 \
   --output build/dex @build/classes.txt
 
 # ---------- 第 4 步：组装 APK ----------
@@ -116,6 +116,7 @@ fi
   --ks-pass "pass:$KEYSTORE_PASS" \
   --key-pass "pass:$KEY_PASS" \
   --ks-key-alias "$KEY_ALIAS" \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   --out "build/$APK_NAME" build/aligned.apk
 
 "$BUILD_TOOLS/apksigner" verify --print-certs "build/$APK_NAME"

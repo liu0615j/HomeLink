@@ -112,7 +112,7 @@ go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.0 -64 -o c
 $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags "-s -w -H windowsgui" -o "家链.exe" ./cmd/homelink
 # 安装程序（需 Inno Setup 6，脚本 installer/HomeLink.iss，UTF-8 BOM）
-ISCC.exe /DAppVersion=v20 installer\HomeLink.iss
+ISCC.exe /DAppVersion=v21 installer\HomeLink.iss
 ```
 
 没有内嵌内核时，程序会在首次开启连接时按官方发布地址下载，或提示手动放置。
@@ -158,7 +158,7 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
 ## 说明
 
 - 本项目为功能复刻、代码重写，与任何原产品无隶属关系；新项目名 HomeLink / 家链，
-  当前版本 v20（安卓 versionCode 22 / versionName 1.0.21；iOS 1.0.21 (22)）。
+  当前版本 v21（安卓 versionCode 23 / versionName 1.0.22；iOS 1.0.22 (23)）。
   v11 修复 Windows 谷歌登录回跳：回跳有效期 5 分钟延长到 15 分钟
   （浏览器未登录主账号时输密码+两步验证不再轻易超时），回跳结果页
   先写完再关本机服务器，登录失败原因会显示在面板与数据页记录里。
@@ -207,7 +207,11 @@ scheme 被 Google 以 400 invalid_request 拒绝，真机实测后改此方案�
   从极老直跳 34 一次开启多项新限制（执行子进程、后台启动、
   前台服务类型强校验等）与现有架构冲突。v20 把 targetSdk 退到
   28（保留 uses-sdk + max_aspect 铺满修黑边），并给前台服务
-  启动、系统栏设置、通知授权、VPN 服务启动加防崩兜底；尚未真机验证。
+  启动、系统栏设置、通知授权、VPN 服务启动加防崩兜底。
+  tai 随后确认是安装时就失败（不是打开闪退）：v19 的 minSdk 26
+  让 apksigner 关掉 v1 签名（只剩 v2/v3），覆盖安装被手机拒绝。
+  v21 改 minSdk 21 并强制 v1/v2/v3 全签名，确保能覆盖安装
+  （不要卸载旧版）；尚未真机验证。
   安卓断开恢复、安卓自动重连、Windows 连接中切换代理共享、
   后台停用/恢复仍待真机测试。
 - 非商业学习用途，许可见 [LICENSE](LICENSE)。
